@@ -229,6 +229,17 @@ def _parser() -> argparse.ArgumentParser:
         help="Automatically configure macOS system proxy settings.",
     )
     pst.add_argument("--daemon", action="store_true", help="Run in background.")
+    pst.add_argument(
+        "--fail-closed",
+        dest="fail_closed",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Block AI requests the proxy cannot inspect (non-JSON bodies, malformed "
+            "JSON, internal errors) instead of forwarding them. Remembered for later "
+            "starts; --no-fail-closed switches back."
+        ),
+    )
 
     # proxy stop
     proxy_sub.add_parser("stop", help="Stop the proxy and restore system settings.")
@@ -677,6 +688,7 @@ def main() -> None:  # noqa: C901
                     port=args.port,
                     set_system_proxy=args.set_system_proxy,
                     daemon=args.daemon,
+                    fail_closed=args.fail_closed,
                 )
             )
         if args.proxy_command == "stop":

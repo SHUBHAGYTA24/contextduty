@@ -6,8 +6,16 @@ This is the orchestrator. It delegates to:
     addon.py  — the actual mitmproxy request handler
 
 The proxy runs as either:
-    - Foreground: os.execvp replaces the process with mitmdump (clean, no zombie)
+    - Foreground: mitmdump as a child process + PID file; system proxy settings
+      are restored when it exits, however it exits (Ctrl+C, crash)
     - Daemon: subprocess.Popen with start_new_session=True + PID file
+
+Failure modes (see proxy_status):
+    - fail-open (default): in-scope AI requests that can't be inspected are
+      forwarded, with a warning, a live-feed event and an audit entry
+    - fail-closed (--fail-closed): those requests are blocked with a 403
+    - proxy process gone while the system proxy still points at it: apps that
+      use the system proxy can't connect at all; `proxy stop` restores them
 """
 
 from __future__ import annotations
@@ -93,8 +101,13 @@ def proxy_start(
     port: int = _DEFAULT_PORT,
     set_system_proxy: bool = False,
     daemon: bool = False,
+    fail_closed: bool | None = None,
 ) -> int:
-    """Start the ContextDuty interception proxy."""
+    """Start the ContextDuty interception proxy.
+
+    *fail_closed* None means "use the saved setting" (default fail-open); an
+    explicit value is saved for later starts.
+    """
     if not _mitmdump_available():
         _err("mitmproxy not found. Install it:")
         _err("  pip install 'contextduty[proxy]'")
@@ -114,6 +127,13 @@ def proxy_start(
             audit_log = saved.get("audit_log", "")
         port = saved.get("port", _DEFAULT_PORT)
 
+    config = system.load_config()
+    if fail_closed is None:
+        fail_closed = bool(config.get("fail_closed", False))
+    else:
+        config["fail_closed"] = fail_closed
+        system.save_config(config)
+
     # Build mitmdump command
     addon_path = Path(__file__).parent / "addon.py"
     cmd = [
@@ -132,12 +152,15 @@ def proxy_start(
     ]
     if audit_log:
         cmd += ["--set", f"contextduty_audit_log={audit_log}"]
+    if fail_closed:
+        cmd += ["--set", "contextduty_fail_closed=true"]
 
     # Print status
     _section("ContextDuty Proxy")
     _print(f"  Listening on   {style.bold}127.0.0.1:{port}{style.reset}")
     _print(f"  Intercepting   {style.dim}{len(AI_API_HOSTS)} AI API endpoints{style.reset}")
     _print(f"  Policy         {style.dim}{policy_path}{style.reset}")
+    _print(f"  Failure mode   {_failure_mode_text(fail_closed)}")
     if audit_log:
         _print(f"  Audit log      {style.dim}{audit_log}{style.reset}")
     if not ca.is_cert_installed():
@@ -156,19 +179,18 @@ def proxy_start(
         return _start_daemon(cmd, port)
 
     _print(f"  {style.dim}Press Ctrl+C to stop.{style.reset}\n")
-    try:
-        os.execvp(cmd[0], cmd)
-    except FileNotFoundError:
-        _err(f"mitmdump not found at: {cmd[0]}")
-        return 1
-    return 0  # unreachable after execvp
+    return _run_foreground(cmd, port, restore_system_proxy=set_system_proxy)
 
 
 def proxy_stop() -> int:
-    """Stop the ContextDuty proxy and restore system proxy settings."""
+    """Stop the ContextDuty proxy and restore system proxy settings.
+
+    Restores the system proxy even when the proxy process is already gone:
+    after a crash, that is exactly when the user needs it.
+    """
     if not _is_running():
         _warn("No ContextDuty proxy is running.")
-        return 0
+        return _restore_system_proxy()
 
     pid = _read_pid()
     try:
@@ -187,26 +209,41 @@ def proxy_stop() -> int:
         return 1
 
     _PID_FILE.unlink(missing_ok=True)
-
-    # Restore system proxy
-    config = system.load_config()
-    if config.get("system_proxy_was_set"):
-        system.configure(config.get("port", _DEFAULT_PORT), enable=False)
-        _ok("System proxy settings restored.")
-
-    return 0
+    return _restore_system_proxy()
 
 
 def proxy_status() -> int:
-    """Print proxy status."""
+    """Print proxy status. Returns 1 when the setup is broken.
+
+    Broken means the system proxy still points at ContextDuty but the proxy
+    isn't running, so apps that use the system proxy can't connect.
+    """
     _section("ContextDuty Proxy Status")
+    config = system.load_config()
+    port = config.get("port", _DEFAULT_PORT)
+    routed = bool(config.get("system_proxy_was_set"))
+    rc = 0
     if _is_running():
         pid = _read_pid()
-        config = system.load_config()
-        port = config.get("port", _DEFAULT_PORT)
         _ok(f"Running  (PID {pid}, port {port})")
         _print(f"  Intercepting: {len(AI_API_HOSTS)} AI API endpoints")
         _print(f"  Policy:       {config.get('policy_path', 'default')}")
+        _print(f"  Failure mode: {_failure_mode_text(bool(config.get('fail_closed')))}")
+        if routed:
+            _ok(f"System proxy routes traffic through 127.0.0.1:{port}")
+        else:
+            _warn("System proxy not set: only apps configured with")
+            _print(f"     HTTPS_PROXY=http://127.0.0.1:{port} go through ContextDuty.")
+            _print(
+                f"     Others bypass it. To route everything: {style.cyan}contextduty proxy "
+                f"start --set-system-proxy{style.reset}"
+            )
+    elif routed:
+        _err(f"Not running, but the system proxy still points at 127.0.0.1:{port}.")
+        _print("     Apps that use the system proxy can't connect until you either")
+        _print(f"     restart it: {style.cyan}contextduty proxy start{style.reset}")
+        _print(f"     or restore settings: {style.cyan}contextduty proxy stop{style.reset}")
+        rc = 1
     else:
         _warn("Not running")
         _print(f"  Start with: {style.cyan}contextduty proxy start{style.reset}")
@@ -216,7 +253,7 @@ def proxy_status() -> int:
         _ok(f"CA cert installed: {ca.CERT_FILE}")
     else:
         _warn(f"CA cert not installed — run: {style.cyan}contextduty proxy setup{style.reset}")
-    return 0
+    return rc
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -241,6 +278,47 @@ def _read_pid() -> int | None:
         return int(_PID_FILE.read_text().strip())
     except (FileNotFoundError, ValueError):
         return None
+
+
+def _failure_mode_text(fail_closed: bool) -> str:
+    if fail_closed:
+        return "fail-closed (AI requests that can't be inspected are blocked)"
+    return (
+        "fail-open (AI requests that can't be inspected are forwarded with a "
+        "warning; --fail-closed blocks them)"
+    )
+
+
+def _restore_system_proxy() -> int:
+    config = system.load_config()
+    if config.get("system_proxy_was_set"):
+        system.configure(config.get("port", _DEFAULT_PORT), enable=False)
+        _ok("System proxy settings restored.")
+    return 0
+
+
+def _run_foreground(cmd: list[str], port: int, restore_system_proxy: bool) -> int:
+    """Run mitmdump as a child so we can always clean up when it exits."""
+    try:
+        proc = subprocess.Popen(cmd)
+    except FileNotFoundError:
+        _err(f"mitmdump not found at: {cmd[0]}")
+        if restore_system_proxy:
+            _restore_system_proxy()
+        return 1
+    _PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _PID_FILE.write_text(str(proc.pid))
+    try:
+        while True:
+            try:
+                return proc.wait()
+            except KeyboardInterrupt:
+                # Ctrl+C reaches mitmdump too (same process group); wait for it.
+                continue
+    finally:
+        _PID_FILE.unlink(missing_ok=True)
+        if restore_system_proxy:
+            _restore_system_proxy()
 
 
 def _start_daemon(cmd: list[str], port: int) -> int:

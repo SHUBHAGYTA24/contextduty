@@ -50,7 +50,7 @@ class InterceptionEvent:
 
     timestamp: float
     host: str
-    action: str  # "redacted", "blocked", "clean", "warn"
+    action: str  # "redacted", "blocked", "clean", "warn", "uninspected"
     findings_count: int = 0
     detector_counts: dict[str, int] = field(default_factory=dict)
 
@@ -113,6 +113,9 @@ class LiveFeed:
             status = f"{_YELLOW}{event.findings_count} redacted{_RESET}"
             det_str = ", ".join(sorted(event.detector_counts.keys()))
             detail = f"  {_DIM}[{det_str}]{_RESET}"
+        elif event.action == "uninspected":
+            status = f"{_YELLOW}NOT INSPECTED{_RESET}"
+            detail = f"  {_DIM}[forwarded unchecked]{_RESET}"
         elif event.action == "warn":
             status = f"{_CYAN}warn ({event.findings_count}){_RESET}"
             det_str = ", ".join(sorted(event.detector_counts.keys()))

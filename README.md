@@ -33,6 +33,7 @@ ContextDuty enforces **one policy** everywhere that data can reach a model: your
 ## Features
 
 - **Coding-agent hooks:** blocks secrets in Claude Code prompts, file reads, writes and shell commands, and masks them in shell and MCP tool output before the model sees them.
+- **Transcript scrubbing:** finds and masks secrets that agents already wrote to disk, in session transcripts, memory notes and prompt history.
 - **Git pre-commit hook:** stops secrets from entering history and shows exactly where they are (`config.py:2:19  openai_key`).
 - **IDE protection:** writes ignore files so 6 AI assistants never index sensitive files.
 - **AI-API proxy:** redacts secrets from requests to 21 AI API hosts in flight.
@@ -103,6 +104,18 @@ contextduty agent-hooks status
 | Shell or MCP tool output contains a secret | Masked (`<AWS_KEY_1a5d44a2dc>`) before the model sees it |
 
 Hooks can't rewrite prompts, so `redact`-mode findings in prompts are blocked; `warn` findings are logged and allowed. On tool calls, `email` and `phone` default to `warn` unless your policy sets them. If the hook itself fails, the action is allowed with a warning; add `--fail-closed` to block instead. For organisation-wide enforcement through Claude Code's managed settings, see [ENTERPRISE.md](ENTERPRISE.md#pattern-5--managed-claude-code-hooks-org-wide-enforcement).
+
+### Agent transcripts and memory
+
+Coding agents keep what they saw on disk: session transcripts, memory notes, prompt history and file snapshots. A secret that reached an agent before the hooks were installed is still in those files.
+
+```bash
+contextduty scrub                 # dry run: Claude Code's files under ~/.claude
+contextduty scrub --apply         # mask what it found
+contextduty scrub path/to/sessions --apply     # any other agent's files or folders
+```
+
+JSON Lines and JSON files stay valid: only string values are rewritten. Files modified in the last 10 minutes are skipped, because an open session may still be writing them. Email addresses and phone numbers are reported but left in place. Reports list paths, detectors and counts only, never values.
 
 ### Git pre-commit hook
 

@@ -5,13 +5,16 @@
 **The local-first prompt firewall for AI tools.**<br>
 Stop secrets and PII from reaching AI assistants, coding agents and AI APIs, before anything leaves your machine.
 
-[![PyPI](https://img.shields.io/pypi/v/contextduty.svg)](https://pypi.org/project/contextduty/)
-[![Python](https://img.shields.io/pypi/pyversions/contextduty.svg)](https://pypi.org/project/contextduty/)
+[![PyPI version](https://img.shields.io/pypi/v/contextduty?label=PyPI)](https://pypi.org/project/contextduty/)
+[![Latest release](https://img.shields.io/github/v/release/SHUBHAGYTA24/contextduty?label=release)](https://github.com/SHUBHAGYTA24/contextduty/releases/latest)
+[![Total downloads](https://img.shields.io/pepy/dt/contextduty?label=downloads)](https://pepy.tech/projects/contextduty)
+[![Monthly downloads](https://img.shields.io/pypi/dm/contextduty?label=downloads)](https://pypistats.org/packages/contextduty)
+[![Python versions](https://img.shields.io/pypi/pyversions/contextduty)](https://pypi.org/project/contextduty/)
 [![CI](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml/badge.svg)](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13902/badge)](https://www.bestpractices.dev/projects/13902)
 
-[Quick start](#quick-start) · [Documentation](docs/USER_MANUAL.md) · [Live demo](https://huggingface.co/spaces/shubhagyta-24/contextduty) · [Enterprise](ENTERPRISE.md) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [Documentation](docs/USER_MANUAL.md) · [Live demo](https://huggingface.co/spaces/shubhagyta-24/contextduty) · [Enterprise](ENTERPRISE.md) · [Releases](https://github.com/SHUBHAGYTA24/contextduty/releases) · [Changelog](CHANGELOG.md)
 
 <img src="demo/contextduty-firewall.gif" alt="ContextDuty finding secrets with file:line:col, blocking a git commit, and blocking and masking secrets inside two live Claude Code sessions" width="820">
 

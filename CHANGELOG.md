@@ -10,6 +10,13 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **`contextduty scrub`** — finds and masks secrets that AI agents already
+  wrote to disk. With no arguments it covers Claude Code's transcripts
+  (including subagents and workflows), memory notes, prompt history, file
+  snapshots and shell snapshots; given paths, any files or folders. Dry run by
+  default; `--apply` rewrites atomically. JSON Lines and JSON stay valid (only
+  string values change), files an open session may still be writing are
+  skipped, and reports never contain values
 - **Proxy fail-closed mode** — `contextduty proxy start --fail-closed` blocks
   AI requests the proxy can't inspect (non-JSON bodies such as Cursor's
   protobuf traffic, malformed JSON, internal errors) with a 403

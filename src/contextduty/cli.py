@@ -352,6 +352,30 @@ def _parser() -> argparse.ArgumentParser:
     ar.add_argument("--policy", default=None, help="Policy file to enforce.")
     ar.add_argument("--fail-closed", dest="fail_closed", action="store_true")
 
+    # ── scrub ─────────────────────────────────────────────────────────────────
+    sc = subparsers.add_parser(
+        "scrub",
+        help="Find and mask secrets that AI agents already wrote to disk (transcripts, "
+        "memory, prompt history). Dry run unless --apply.",
+    )
+    sc.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        help="Files or folders to scrub. Default: Claude Code's transcripts, memory, "
+        "prompt history and snapshots under ~/.claude (or $CLAUDE_CONFIG_DIR).",
+    )
+    sc.add_argument("--apply", action="store_true", help="Rewrite files (default: dry run).")
+    sc.add_argument(
+        "--include-active",
+        dest="include_active",
+        action="store_true",
+        help="Also rewrite files modified in the last 10 minutes, which an open "
+        "session may still be writing (can lose that session's newest lines).",
+    )
+    sc.add_argument("--policy", default=None, help="Policy file (default: built-in policy).")
+    sc.add_argument("--format", choices=["text", "json"], default="text", help="Output format.")
+
     return parser
 
 
@@ -416,6 +440,64 @@ def _load_policy_with_fallback(policy_path: str) -> tuple[Path | None, object]:
     if path.exists():
         return path, load_policy(path)
     return None, load_policy(None)
+
+
+def _scrub_command(args: argparse.Namespace) -> int:
+    from . import scrub
+    from .agent_hooks import _audit_log_path, tool_policy
+
+    policy = tool_policy(load_policy(Path(args.policy) if args.policy else None))
+    if args.paths:
+        files = scrub.expand_paths(args.paths)
+        source = ", ".join(scrub.display_path(p) for p in args.paths)
+    else:
+        home = scrub.claude_code_home()
+        files = scrub.claude_code_files(home)
+        source = f"Claude Code, {scrub.display_path(home)}"
+
+    def audit(path: Path, masked: dict[str, int]) -> None:
+        log = _audit_log_path()
+        if log is None:
+            return
+        try:
+            from .audit import write_audit_entry
+            from .engine import ScanResult
+
+            write_audit_entry(
+                operation="scrub",
+                result=ScanResult(
+                    findings_count=sum(masked.values()),
+                    detector_counts=masked,
+                    blocked=False,
+                ),
+                policy_path=args.policy,
+                target=str(path),
+                audit_log_path=log,
+            )
+        except Exception:  # noqa: BLE001 — auditing must not stop a scrub
+            pass
+
+    reports = scrub.scrub(
+        files,
+        policy,
+        apply=args.apply,
+        include_active=args.include_active,
+        on_scrubbed=audit,
+    )
+    if args.format == "json":
+        print(
+            json.dumps(
+                {
+                    "applied": args.apply,
+                    "files_scanned": len(reports),
+                    "files": [r.to_dict() for r in reports if r.status != "clean"],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(scrub.format_report(reports, apply=args.apply, source=source))
+    return 1 if any(r.status == "error" for r in reports) else 0
 
 
 def main() -> None:  # noqa: C901
@@ -592,6 +674,9 @@ def main() -> None:  # noqa: C901
 
     if args.command == "agent-hooks":
         sys.exit(_agent_hooks_command(args))
+
+    if args.command == "scrub":
+        sys.exit(_scrub_command(args))
 
     if args.command == "team":
         if args.team_command == "serve":

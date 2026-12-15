@@ -211,6 +211,30 @@ Apps that ignore the system proxy, and apps you haven't pointed at it, are never
 
 ---
 
+## Step 7f — Scrub secrets agents already stored (optional)
+
+Coding agents save what they saw: Claude Code keeps session transcripts (including subagents), memory notes, prompt history, file snapshots and shell snapshots under `~/.claude` (or `$CLAUDE_CONFIG_DIR`). A secret that reached an agent before you installed the hooks is still in those files.
+
+```bash
+contextduty scrub                       # dry run: report what would be masked
+contextduty scrub --apply               # rewrite the files
+contextduty scrub path/to/dir --apply   # any files or folders, e.g. another agent's sessions
+contextduty scrub --format json         # machine-readable report
+```
+
+How it behaves:
+
+- **Dry run by default.** Nothing changes without `--apply`. There are no backups, because a backup would be another copy of the secret.
+- **Formats stay valid.** In `.jsonl` and `.json` files only string values are redacted, and unchanged lines keep their exact bytes. This also finds secrets that a plain-text scan misses, such as a key stored right after an escaped newline (`\nAKIA…`).
+- **Open sessions are left alone.** Files modified in the last 10 minutes are reported as "skipped, in use", because a running session may still be appending to them. Close the session and run again, or pass `--include-active` (which can lose that session's newest lines). A file that changes while it is being scrubbed is also skipped.
+- **Policy.** Uses the built-in policy, or `--policy FILE`. As with the agent hooks, `email` and `phone` are reported but not masked unless your policy sets a mode for them.
+- **Output.** Reports show paths, detector names and counts, never values or masks. Each rewritten file gets a `scrub` entry in the audit log.
+- **Exit code.** 0, or 1 if a file couldn't be read or written.
+
+Note: masked values in `file-history` snapshots stay masked if you later rewind to that snapshot.
+
+---
+
 ## Step 8 — Add to Claude / Cursor as an MCP server (optional)
 
 ContextDuty can run as an MCP server so it intercepts every file or database result that an AI agent reads via tools — before that data enters the prompt.

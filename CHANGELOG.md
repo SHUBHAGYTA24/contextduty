@@ -7,6 +7,20 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.4.1] — 2026-12-16
+
+### Changed
+- **GitHub Action is ready for the Marketplace** — `action.yml` description
+  shortened to the Marketplace's 125-character limit; README, ENTERPRISE.md and
+  `contextduty demo` now pin `SHUBHAGYTA24/contextduty@v2.4.1`
+- **Releases publish without a personal access token** — the Release workflow
+  pushes the tag and then starts `publish.yml` on it directly (`RELEASE_PAT` is
+  no longer used)
+
+No changes to the scanner, detectors or CLI.
+
+---
+
 ## [2.4.0] — 2026-12-15
 
 ### Added

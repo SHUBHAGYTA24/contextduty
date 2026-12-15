@@ -16,6 +16,7 @@ from .policy import Policy
 
 __all__ = [
     "Finding",
+    "Location",
     "ScanResult",
     "ScanTextResult",
     "scan_file",
@@ -54,6 +55,36 @@ class Finding:
 
 
 @dataclass(frozen=True)
+class Location:
+    """Where a counted finding is — never *what* it is.
+
+    Carries no matched value and no value-derived hash (short hashes of
+    low-entropy values such as SSNs are brute-forceable), so locations are safe
+    to print, upload as SARIF, or ship to a CI log.
+
+    *line* and *column* are 1-based; *end_column* is exclusive. *action* is the
+    effective policy mode for the detector: ``block``, ``redact`` or ``warn``.
+    """
+
+    path: str
+    line: int
+    column: int
+    end_column: int
+    detector: str
+    action: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "path": self.path,
+            "line": self.line,
+            "column": self.column,
+            "end_column": self.end_column,
+            "detector": self.detector,
+            "action": self.action,
+        }
+
+
+@dataclass(frozen=True)
 class ScanResult:
     """Aggregated result of scanning one or more files.
 
@@ -65,6 +96,8 @@ class ScanResult:
             detector_counts keys).
         files_scanned: File paths scanned (populated by scan_dir; empty for
             single-file or in-memory scans).
+        locations: One :class:`Location` per counted finding (file scans only),
+            ordered by path, then line, then column.
     """
 
     findings_count: int
@@ -72,6 +105,7 @@ class ScanResult:
     blocked: bool
     blocked_by: list[str] = None  # type: ignore[assignment]
     files_scanned: list[str] = field(default_factory=list)
+    locations: list[Location] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.blocked_by is None:
@@ -130,6 +164,7 @@ def _apply_findings(
     detector_counts: dict[str, int],
     blocked_detectors: set[str],
     redact_blocked: bool = False,
+    hits: list[tuple[Finding, str]] | None = None,
 ) -> str:
     """Apply per-detector mode logic to a text segment. Returns the (possibly redacted) text.
 
@@ -142,6 +177,8 @@ def _apply_findings(
         redact_blocked: When True (used by redact_file), block-mode detectors also have their
             values masked in the output. When False (used by scan), block-mode values are left
             in place and only flagged.
+        hits: If given, every counted finding is appended as ``(finding, mode)`` — the
+            same set that ``detector_counts`` counts.
     """
     if not findings:
         return text
@@ -157,6 +194,8 @@ def _apply_findings(
 
         detector_counts[finding.detector] = detector_counts.get(finding.detector, 0) + 1
         mode = _effective_mode(policy, finding.detector)
+        if hits is not None:
+            hits.append((finding, mode))
 
         span = (finding.start, finding.end)
         if mode == "block":
@@ -219,31 +258,66 @@ def _extract_notebook_sources(path: Path) -> list[str]:
         return []
 
 
-def scan_file(path: Path, policy: Policy) -> ScanResult:
-    """Scan a single file and return a ScanResult.
+def _notebook_line_finder(path: Path):
+    """Map a matched value back to its line in a notebook's raw JSON (best effort)."""
+    try:
+        raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        raw_lines = []
 
-    Jupyter notebooks (.ipynb) have their cell sources extracted first;
-    other files are read line-by-line.  Binary files should be excluded
+    def find(value: str) -> tuple[int, int]:
+        needle = json.dumps(value)[1:-1]  # as it appears inside a JSON string
+        for idx, raw in enumerate(raw_lines, start=1):
+            col = raw.find(needle)
+            if col >= 0:
+                return idx, col + 1
+        return 1, 1
+
+    return find
+
+
+def scan_file(path: Path, policy: Policy) -> ScanResult:
+    """Scan a single file and return a ScanResult (with per-finding locations).
+
+    Jupyter notebooks (.ipynb) have their cell sources extracted first; their
+    locations point at the line of the notebook's JSON that holds the value.
+    Other files are read line-by-line.  Binary files should be excluded
     before calling this — binary content may produce misleading findings.
     """
     detectors = _active_detectors(policy)
     detector_counts: dict[str, int] = {}
     blocked_detectors: set[str] = set()
+    locations: list[Location] = []
+    path_str = str(path)
+
+    def collect(line: str, line_no: int | None, finder=None) -> None:
+        hits: list[tuple[Finding, str]] = []
+        findings = _scan_line(line, detectors)
+        _apply_findings(line, findings, policy, detector_counts, blocked_detectors, hits=hits)
+        for finding, mode in hits:
+            if line_no is None:
+                at_line, at_col = finder(finding.value)
+                end_col = at_col + len(json.dumps(finding.value)) - 2
+            else:
+                at_line, at_col, end_col = line_no, finding.start + 1, finding.end + 1
+            locations.append(Location(path_str, at_line, at_col, end_col, finding.detector, mode))
 
     if path.suffix.lower() == ".ipynb":
         lines = _extract_notebook_sources(path)
-        if not lines:
+        if lines:
+            finder = _notebook_line_finder(path)
+            for line in lines:
+                collect(line, None, finder)
+        else:
             with path.open("r", encoding="utf-8", errors="replace") as handle:
-                lines = handle.readlines()
-        for line in lines:
-            findings = _scan_line(line, detectors)
-            _apply_findings(line, findings, policy, detector_counts, blocked_detectors)
+                for line_no, line in enumerate(handle, start=1):
+                    collect(line, line_no)
     else:
         with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                findings = _scan_line(line, detectors)
-                _apply_findings(line, findings, policy, detector_counts, blocked_detectors)
+            for line_no, line in enumerate(handle, start=1):
+                collect(line, line_no)
 
+    locations.sort(key=lambda loc: (loc.line, loc.column, loc.detector))
     findings_count = sum(detector_counts.values())
     blocked = len(blocked_detectors) > 0
     return ScanResult(
@@ -251,6 +325,7 @@ def scan_file(path: Path, policy: Policy) -> ScanResult:
         detector_counts=detector_counts,
         blocked=blocked,
         blocked_by=sorted(blocked_detectors),
+        locations=locations,
     )
 
 
@@ -272,9 +347,11 @@ def _merge_results(
     combined_counts: dict[str, int] = {}
     combined_blocked: set[str] = set()
     files_scanned: list[str] = []
+    locations: list[Location] = []
 
     for path_str, result in results:
         files_scanned.append(path_str)
+        locations.extend(result.locations)
         for det, count in result.detector_counts.items():
             combined_counts[det] = combined_counts.get(det, 0) + count
         combined_blocked.update(result.blocked_by)
@@ -288,6 +365,7 @@ def _merge_results(
         blocked=bool(combined_blocked),
         blocked_by=sorted(combined_blocked),
         files_scanned=files_scanned,
+        locations=locations,
     )
 
 
@@ -544,4 +622,6 @@ def report_to_json(result: ScanResult) -> str:
     }
     if result.files_scanned:
         payload["files_scanned"] = len(result.files_scanned)
+    if result.locations:
+        payload["findings"] = [loc.to_dict() for loc in result.locations]
     return json.dumps(payload, indent=2)

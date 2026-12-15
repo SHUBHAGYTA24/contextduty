@@ -32,10 +32,20 @@ def _parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--path", default=".contextduty.json", help="Policy output path.")
 
     # ── scan ──────────────────────────────────────────────────────────────────
-    scan_parser = subparsers.add_parser("scan", help="Scan a text file for risky data.")
-    scan_parser.add_argument("target", help="Input file path.")
+    scan_parser = subparsers.add_parser(
+        "scan", help="Scan a file or directory for risky data (exit 2 if blocked)."
+    )
+    scan_parser.add_argument("target", help="File or directory to scan.")
     scan_parser.add_argument("--policy", default=".contextduty.json", help="Policy path.")
-    scan_parser.add_argument("--report", help="Optional report output JSON path.")
+    scan_parser.add_argument(
+        "--format",
+        choices=["json", "text", "sarif"],
+        default="json",
+        help="Output format: json (default; counts + findings with file/line), text "
+        "(path:line:col per finding), or sarif (SARIF 2.1.0 for GitHub code scanning). "
+        "No format ever includes matched values.",
+    )
+    scan_parser.add_argument("--report", help="Also write the report (in --format) to this path.")
     scan_parser.add_argument("--audit-log", dest="audit_log", help=_AUDIT_LOG_HELP)
     scan_parser.add_argument(
         "--nlp",
@@ -411,8 +421,20 @@ def main() -> None:  # noqa: C901
         policy_ref, policy = _load_policy_with_fallback(args.policy)
         target = Path(args.target)
         result = scan_dir(target, policy) if target.is_dir() else scan_file(target, policy)
-        report = report_to_json(result)
+        fmt = getattr(args, "format", "json")
+        if fmt == "sarif":
+            from .formats import format_sarif
+
+            report = format_sarif(result)
+        elif fmt == "text":
+            from .formats import format_text
+
+            report = format_text(result)
+        else:
+            report = report_to_json(result)
         print(report)
+        # Extra sections must not corrupt a machine-readable SARIF stream.
+        extra = sys.stderr if fmt == "sarif" else sys.stdout
         # NLP scan (optional)
         if getattr(args, "nlp", False):
             try:
@@ -427,18 +449,20 @@ def main() -> None:  # noqa: C901
                     str(target), min_confidence=getattr(args, "nlp_confidence", 0.5)
                 )
                 if nlp_result.findings:
-                    print(f"\n🧠 NLP-detected PII (backend: {active_backend}):")
+                    print(f"\n🧠 NLP-detected PII (backend: {active_backend}):", file=extra)
                     for f in nlp_result.findings:
                         print(
                             f"  • {f.detector_name}: {f.entity_text} "
-                            f"[confidence: {f.confidence:.2f}]"
+                            f"[confidence: {f.confidence:.2f}]",
+                            file=extra,
                         )
                     print(
                         f"\n  {len(nlp_result.findings)} NLP finding(s), "
-                        f"{nlp_result.entities_suppressed} suppressed"
+                        f"{nlp_result.entities_suppressed} suppressed",
+                        file=extra,
                     )
                 else:
-                    print(f"\n🧠 NLP ({active_backend}): no PII detected")
+                    print(f"\n🧠 NLP ({active_backend}): no PII detected", file=extra)
             except ImportError:
                 print(
                     "\n⚠️  NLP not available. Install with:\n"
@@ -454,11 +478,11 @@ def main() -> None:  # noqa: C901
             checks = verify_findings(text, policy)
             if checks:
                 icons = {ACTIVE: "🔴 LIVE", INACTIVE: "⚪ inactive"}
-                print("\n🔑 Live-key verification:")
+                print("\n🔑 Live-key verification:", file=extra)
                 for det, status in checks:
-                    print(f"  • {det}: {icons.get(status, '❓ ' + status)}")
+                    print(f"  • {det}: {icons.get(status, '❓ ' + status)}", file=extra)
             else:
-                print("\n🔑 Live-key verification: no verifiable credentials found")
+                print("\n🔑 Live-key verification: no verifiable credentials found", file=extra)
         if args.report:
             Path(args.report).write_text(report + "\n", encoding="utf-8")
         if args.audit_log:

@@ -7,7 +7,7 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [2.4.0] — 2026-12-15
 
 ### Added
 - **Claude Code agent hooks** — `contextduty agent-hooks install` registers
@@ -53,11 +53,23 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
   showed no per-detector breakdown and findings were counted as 0. stderr is now
   kept separate (and shown only on real errors)
 
+- **Directory scans skip version-control metadata** (`.git/`, `.hg/`, `.svn/`) —
+  `scan .` no longer reports `.git/config` or reads compressed git objects as text
+
 ### Changed
+- **Demo is now fully real.** `demo/firewall_demo.sh` replaces the scripted
+  `firewall_demo.py`: it runs a scan, a blocked `git commit`, and two live Claude
+  Code sessions, and is what the README GIF is recorded from. `contextduty demo`
+  now shows `file:line:col` output and real Claude Code hook decisions, and keeps
+  its events out of your audit log
+- `--format text` aligns the location column
 - README: the MCP server section now describes what it does (tools an agent can
   call); automatic redaction of other MCP servers' results comes from the agent hooks
 - ENTERPRISE.md: managed Claude Code hooks deployment pattern; refreshed stale
   version pins and limitations
+
+### Stats
+- 445 tests
 
 ---
 

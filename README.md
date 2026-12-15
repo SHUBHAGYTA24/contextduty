@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml/badge.svg)](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml)
 [![MCP Compatible](https://img.shields.io/badge/MCP-compatible-purple.svg)](https://modelcontextprotocol.io)
-[![Tests](https://img.shields.io/badge/tests-412%20passing-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-445%20passing-brightgreen.svg)](#)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13902/badge)](https://www.bestpractices.dev/projects/13902)
 [![OpenSSF Baseline](https://www.bestpractices.dev/projects/13902/baseline)](https://www.bestpractices.dev/projects/13902)
 
@@ -22,11 +22,19 @@ contextduty install-hooks    # block commits that contain secrets
 contextduty agent-hooks install   # stop secrets in Claude Code prompts, reads & commands
 ```
 
-![ContextDuty — git hook, live AI-traffic proxy, IDE block, and MCP in action](demo/contextduty-firewall.gif)
+![ContextDuty live: scan with file:line:col, a blocked git commit, and real Claude Code sessions — a prompt with a key blocked, `cat .env` output masked](demo/contextduty-firewall.gif)
 
-> Presidio detects PII in a string. ContextDuty **enforces** it on the wire —
-> a paste-box can't block your commit, redact your live `api.openai.com`
-> traffic, or sanitize an MCP tool call. This is what that looks like.
+> **Every frame above is a real command** — including two live Claude Code sessions.
+> Reproduce it: `bash demo/firewall_demo.sh` · or run the 30-second built-in tour: `contextduty demo`.
+> Presidio detects PII in a string; ContextDuty **enforces** it — in your commits,
+> inside the agent loop, on the wire.
+
+### New in 2.4
+
+- **Claude Code hooks** — `contextduty agent-hooks install` blocks secrets in prompts, file reads, writes and shell commands, and masks them in shell and **MCP tool output** before the model sees it. [→](#coding-agents--claude-code-hooks)
+- **Exact locations + SARIF** — every finding now has `file:line:col`; `--format text|sarif`; and the repo is a **GitHub Action** that annotates PRs and uploads to code scanning. [→](#ci--github-code-scanning)
+- **Pre-commit hook shows where** — blocked commits list `config.py:2:19  openai_key (block)` (and a bug that hid the hook's details is fixed).
+- MCP server answers `ping`; directory scans skip `.git/`. Full list in the [changelog](CHANGELOG.md).
 
 **Contents:** [Why](#why) · [What it is](#what-it-is-and-what-it-isnt) · [Enforcement surfaces](#the-six-enforcement-surfaces) · [Quick start](#quick-start) · [Detection](#detection) · [Policy](#policy) · [Coding agents](#coding-agents--claude-code-hooks) · [Teams](#teams--fleet-visibility-metadata-only) · [Commands](#commands) · [Roadmap](#roadmap)
 
@@ -100,6 +108,8 @@ cd your-project/                 # run from your git root
 contextduty init                 # create .contextduty.json policy
 contextduty protect              # write ignore files for all 6 AI tools
 contextduty install-hooks        # block secret-bearing commits
+contextduty agent-hooks install  # enforce the same policy inside Claude Code
+contextduty demo                 # 30-second tour, runs real scans in a temp dir
 
 # Optional extras
 pip install 'contextduty[presidio]'   # NLP PII detection (recommended)
@@ -177,7 +187,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: SHUBHAGYTA24/contextduty@main   # pin a release tag or commit SHA in production
+      - uses: SHUBHAGYTA24/contextduty@v2.4.0
         with:
           path: .                    # file or directory
           policy: .contextduty.json  # optional
@@ -296,7 +306,7 @@ The dashboard shows **coverage** (which endpoints are live vs. dark >24h), **lea
 | `contextduty team enroll --url <u>` | Point this repo's policy at a team collector |
 | `contextduty policy validate` | Validate and resolve a layered policy |
 | `contextduty init` | Create a default `.contextduty.json` |
-| `contextduty demo` | 20-second interactive walkthrough |
+| `contextduty demo` | 30-second walkthrough: real scan, redaction, blocked commit and Claude Code hook decisions in a temp dir |
 
 ---
 

@@ -45,62 +45,184 @@ def _tool_result(
     return payload
 
 
+_POLICY_PATH_PROP: dict[str, Any] = {
+    "type": "string",
+    "description": (
+        "Optional path to a .contextduty.json policy that sets which detectors run and "
+        "whether each one redacts, warns or blocks. Relative paths resolve against the "
+        "server's working directory. If omitted, or if the file does not exist, the "
+        "default policy is used: every built-in detector on, all in redact mode."
+    ),
+}
+
+_COUNTS_PROPS: dict[str, Any] = {
+    "findings_count": {
+        "type": "integer",
+        "description": "Total number of sensitive values found.",
+    },
+    "detector_counts": {
+        "type": "object",
+        "additionalProperties": {"type": "integer"},
+        "description": 'Number of findings per detector, e.g. {"aws_key": 1, "email": 2}.',
+    },
+    "blocked": {
+        "type": "boolean",
+        "description": "True if a detector in block mode matched.",
+    },
+}
+
+_DETECTS = (
+    "Detects about 60 kinds of secrets and PII: cloud and SaaS API keys (AWS, GCP, Azure, "
+    "GitHub, Stripe, Slack, OpenAI, Anthropic and more), private keys, JWTs and bearer "
+    "tokens, database connection strings, credit cards, emails, phone numbers and "
+    "national IDs."
+)
+
+
 def _tools_list() -> list[dict[str, Any]]:
     return [
         {
             "name": "contextduty_scan_text",
-            "title": "ContextDuty Scan Text",
+            "title": "Scan and redact text",
             "description": (
-                "Scan a raw text string for sensitive data (emails, API keys, tokens, etc.) "
-                "before it is sent to an LLM. Returns findings and the redacted version of the text."  # noqa: E501
-                "Use this to check prompt content, log snippets, or any in-memory string."
+                "Check a text string for secrets and PII and get back a redacted copy. Use it "
+                "on content you hold in memory before sending it to a model, writing it to a "
+                "log, or sharing it: prompts, command output, log lines, config snippets. For "
+                "files on disk, use contextduty_scan or contextduty_redact instead. "
+                + _DETECTS
+                + " Returns per-detector counts and redacted_text, where each match is "
+                "replaced by a mask such as <AWS_KEY_1a5d44a2dc>; the same value always gets "
+                "the same mask. The response never includes matched values, except for "
+                "detectors the policy sets to warn, which are counted but left in the text. "
+                "If a block-mode detector matches, blocked is true and the result is marked "
+                "as an error, but the redacted text is still returned. Read-only and local: "
+                "nothing is written or sent anywhere."
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "text": {
                         "type": "string",
-                        "description": "The text content to scan and redact.",
+                        "description": "The text to scan. Any length; multi-line is fine.",
                     },
-                    "policyPath": {
-                        "type": "string",
-                        "description": "Optional policy JSON path (.contextduty.json).",
-                    },
+                    "policyPath": _POLICY_PATH_PROP,
                 },
                 "required": ["text"],
+                "additionalProperties": False,
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    **_COUNTS_PROPS,
+                    "redacted_text": {
+                        "type": "string",
+                        "description": "The input with each match replaced by a mask.",
+                    },
+                },
+                "required": ["findings_count", "detector_counts", "blocked", "redacted_text"],
+            },
+            "annotations": {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
             },
         },
         {
             "name": "contextduty_scan",
-            "title": "ContextDuty Scan",
-            "description": "Scan a file for sensitive data based on ContextDuty policy.",
+            "title": "Scan a file",
+            "description": (
+                "Find secrets and PII in a file on disk without changing it. Use it to check a "
+                "file before reading it into context, committing it or sharing it, and to "
+                "find exactly where the sensitive values are. To get a cleaned copy, use "
+                "contextduty_redact; for text you already hold, use contextduty_scan_text. "
+                + _DETECTS
+                + " Returns counts per detector, blocked and blocked_by (detectors in block "
+                "mode that matched), and a findings list giving path, line, column, "
+                "end_column, detector and action for each match. Matched values are never "
+                "included, so the result is safe to show or log. Reads the file only; "
+                "Jupyter notebooks are supported. Fails if the file does not exist."
+            ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Path to input file to scan."},
-                    "policyPath": {
+                    "path": {
                         "type": "string",
-                        "description": "Optional policy JSON path (.contextduty.json).",
+                        "description": (
+                            "Path of the file to scan, absolute or relative to the server's "
+                            "working directory."
+                        ),
                     },
+                    "policyPath": _POLICY_PATH_PROP,
                 },
                 "required": ["path"],
+                "additionalProperties": False,
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": dict(_COUNTS_PROPS),
+                "required": ["findings_count", "detector_counts", "blocked"],
+            },
+            "annotations": {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
             },
         },
         {
             "name": "contextduty_redact",
-            "title": "ContextDuty Redact",
-            "description": "Redact sensitive data from an input file into an output file based on ContextDuty policy.",  # noqa: E501
+            "title": "Write a redacted copy of a file",
+            "description": (
+                "Write a copy of a file with every secret and PII value replaced by a mask "
+                "such as <AWS_KEY_1a5d44a2dc>; the same value always gets the same mask. Use "
+                "it to produce a version of a file that is safe to read into context, attach "
+                "or share. To only locate findings, use contextduty_scan. "
+                + _DETECTS
+                + " The input file is not modified unless outputPath is the same path. "
+                "outputPath is overwritten if it exists. Private keys are masked as one "
+                "block, and Jupyter notebooks stay valid JSON. Detectors the policy sets to "
+                "warn are counted but not masked. Returns counts per detector, blocked, "
+                "blocked_by and output_path; matched values are never included."
+            ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "inputPath": {"type": "string", "description": "Path to input file."},
-                    "outputPath": {"type": "string", "description": "Path to write redacted file."},
-                    "policyPath": {
+                    "inputPath": {
                         "type": "string",
-                        "description": "Optional policy JSON path (.contextduty.json).",
+                        "description": (
+                            "Path of the file to read, absolute or relative to the server's "
+                            "working directory."
+                        ),
                     },
+                    "outputPath": {
+                        "type": "string",
+                        "description": (
+                            "Path to write the redacted copy to. Overwritten if it exists. "
+                            "Pass the same path as inputPath to redact the file in place."
+                        ),
+                    },
+                    "policyPath": _POLICY_PATH_PROP,
                 },
                 "required": ["inputPath", "outputPath"],
+                "additionalProperties": False,
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    **_COUNTS_PROPS,
+                    "output_path": {
+                        "type": "string",
+                        "description": "Where the redacted copy was written.",
+                    },
+                },
+                "required": ["findings_count", "detector_counts", "blocked", "output_path"],
+            },
+            "annotations": {
+                "readOnlyHint": False,
+                "destructiveHint": True,
+                "idempotentHint": True,
+                "openWorldHint": False,
             },
         },
     ]

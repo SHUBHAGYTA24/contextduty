@@ -45,6 +45,9 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
   warning commits (re-run `contextduty install-hooks` to update existing hooks)
 
 ### Fixed
+- **MCP server answers `ping`** with an empty result, as the MCP spec requires,
+  instead of "Method not found" — clients that health-check servers no longer
+  see it as broken
 - **Pre-commit hook dropped its details:** it captured `scan`'s stderr together
   with its JSON, so the "BLOCKED by policy" line broke parsing — blocked commits
   showed no per-detector breakdown and findings were counted as 0. stderr is now

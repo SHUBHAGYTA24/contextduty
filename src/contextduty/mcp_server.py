@@ -2,6 +2,7 @@
 
 Implements:
 - initialize
+- ping
 - tools/list
 - tools/call
 
@@ -194,6 +195,12 @@ def run_stdio() -> None:
                     "serverInfo": {"name": "contextduty", "version": __version__},
                 }
                 _send(_ok(_id, result))
+                continue
+
+            if method == "ping":
+                # Liveness check — must answer with an empty result.
+                # https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/ping
+                _send(_ok(_id, {}))
                 continue
 
             if method == "tools/list":

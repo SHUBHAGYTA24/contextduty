@@ -411,7 +411,69 @@ def test_cli_install_print_writes_nothing(tmp_path):
     assert not (tmp_path / ".claude").exists()
 
 
-def test_hook_command_falls_back_to_python_module(monkeypatch):
+def test_project_scope_uses_portable_name_with_guard(tmp_path):
+    ah.install_claude_code("project", tmp_path)
+    cmd = json.loads((tmp_path / ".claude" / "settings.json").read_text())["hooks"][
+        "UserPromptSubmit"
+    ][0]["hooks"][0]["command"]
+    assert cmd == "contextduty agent-hooks run claude-code || exit 1"
+
+
+def test_local_and_user_scopes_pin_this_installation(tmp_path):
+    ah.install_claude_code("local", tmp_path)
+    cmd = json.loads((tmp_path / ".claude" / "settings.local.json").read_text())["hooks"][
+        "PreToolUse"
+    ][0]["hooks"][0]["command"]
+    assert not cmd.startswith("contextduty ")
+    assert str(Path(sys.executable).parent) in cmd or Path(sys.executable).name in cmd
+
+
+def test_fail_closed_has_no_exit_guard():
+    cmd = ah.hook_command(fail_closed=True)
+    assert cmd.endswith("--fail-closed") and "|| exit 1" not in cmd
+
+
+def test_falls_back_to_python_module_without_console_script(monkeypatch):
+    monkeypatch.setattr(ah, "_current_script", lambda: None)
+    cmd = ah.hook_command(portable=False)
+    assert "-m contextduty.cli agent-hooks run claude-code" in cmd
+    assert Path(sys.executable).name in cmd
+
+
+def _fake_contextduty(bin_dir: Path, exit_code: int) -> None:
+    bin_dir.mkdir()
+    script = bin_dir / "contextduty"
+    script.write_text(f"#!/bin/sh\necho 'usage: contextduty ...' >&2\nexit {exit_code}\n")
+    script.chmod(0o755)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_stale_contextduty_on_path_does_not_block(tmp_path):
+    """Regression: an old contextduty without agent-hooks exits 2 (argparse),
+    which Claude Code treats as *block* — every prompt would be blocked."""
+    _fake_contextduty(tmp_path / "bin", exit_code=2)
+    env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin"}
+    guarded = subprocess.run(["sh", "-c", ah.hook_command()], env=env, input="{}", text=True)
+    assert guarded.returncode == 1
+    closed = subprocess.run(
+        ["sh", "-c", ah.hook_command(fail_closed=True)], env=env, input="{}", text=True
+    )
+    assert closed.returncode == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_guarded_command_passes_decisions_through(tmp_path):
+    cmd = ah.hook_command(portable=False)
+    proc = subprocess.run(
+        ["sh", "-c", cmd], input=json.dumps(_prompt(f"k {AWS}")), capture_output=True, text=True
+    )
+    assert proc.returncode == 0 and json.loads(proc.stdout)["decision"] == "block"
+
+
+def test_path_version_mismatch(monkeypatch, tmp_path):
     monkeypatch.setattr(ah.shutil, "which", lambda _: None)
-    assert ah.hook_command().endswith("-m contextduty.cli agent-hooks run claude-code")
-    assert Path(sys.executable).name in ah.hook_command()
+    assert "no `contextduty`" in ah.path_version_mismatch()
+    _fake_contextduty(tmp_path / "bin", exit_code=0)
+    (tmp_path / "bin" / "contextduty").write_text("#!/bin/sh\necho 'contextduty 0.1.0'\n")
+    monkeypatch.setattr(ah.shutil, "which", lambda _: str(tmp_path / "bin" / "contextduty"))
+    assert "0.1.0" in ah.path_version_mismatch()

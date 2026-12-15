@@ -25,6 +25,11 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
     `--fail-closed` blocks actions if the hook itself errors; `--policy` pins a policy
   - Metadata-only audit entries (`~/.contextduty/audit.jsonl`, `CONTEXTDUTY_AUDIT_LOG`)
     and team-collector events with `tool: "agent"`
+  - Robust to stale installs: `local`/`user` scopes pin this installation's absolute
+    path; project scope (shared) uses `contextduty` by name and `install` warns if
+    the one on PATH is a different version. Unless `--fail-closed`, any hook failure
+    (e.g. an old `contextduty` without `agent-hooks`) is non-blocking instead of
+    blocking every prompt
 
 ### Changed
 - README: the MCP server section now describes what it does (tools an agent can

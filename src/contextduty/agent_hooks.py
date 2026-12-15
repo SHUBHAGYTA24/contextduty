@@ -40,6 +40,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -60,6 +61,7 @@ __all__ = [
     "claude_code_status",
     "claude_code_hooks_config",
     "run_hook",
+    "path_version_mismatch",
 ]
 
 AGENTS = ("claude-code",)
@@ -499,27 +501,76 @@ def settings_path(scope: str, root: Path | None = None) -> Path:
     raise ValueError(f"unknown scope {scope!r}; expected one of {', '.join(SCOPES)}")
 
 
-def _base_command() -> str:
-    """The shell command that runs ContextDuty from a hook."""
-    if shutil.which("contextduty"):
+def _current_script() -> Path | None:
+    """The ``contextduty`` console script of the installation running right now."""
+    name = "contextduty.exe" if os.name == "nt" else "contextduty"
+    candidate = Path(sys.executable).parent / name
+    return candidate if candidate.is_file() else None
+
+
+def _base_command(portable: bool) -> str:
+    """The shell command that runs ContextDuty from a hook.
+
+    *portable* (project scope, managed settings) uses the bare ``contextduty``
+    name so the file works on every machine. Otherwise the absolute path of the
+    current installation is used, so the hook can't resolve to a different —
+    possibly older — ``contextduty`` on Claude Code's PATH.
+    """
+    if portable:
         return "contextduty"
+    script = _current_script()
+    if script is not None:
+        return shlex.quote(str(script))
     return f"{shlex.quote(sys.executable)} -m contextduty.cli"
 
 
-def hook_command(policy: str | None = None, fail_closed: bool = False) -> str:
-    cmd = f"{_base_command()} {HOOK_MARKER}"
+def hook_command(
+    policy: str | None = None, fail_closed: bool = False, *, portable: bool = True
+) -> str:
+    cmd = f"{_base_command(portable)} {HOOK_MARKER}"
     if policy:
         cmd += f" --policy {shlex.quote(str(Path(policy).expanduser().resolve()))}"
     if fail_closed:
         cmd += " --fail-closed"
+    else:
+        # Claude Code treats exit 2 as "block". A stale or missing contextduty
+        # (argparse usage error → 2, not found → 127) must not block every
+        # prompt, so any failure becomes a non-blocking error unless the user
+        # asked to fail closed. Our own decisions are JSON on exit 0.
+        cmd += " || exit 1"
     return cmd
 
 
+def path_version_mismatch() -> str | None:
+    """Describe the problem if the ``contextduty`` on PATH isn't this version."""
+    from . import __version__
+
+    found = shutil.which("contextduty")
+    if not found:
+        return "no `contextduty` command is on PATH"
+    try:
+        out = subprocess.run(
+            [found, "--version"], capture_output=True, text=True, timeout=15
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.split()[-1:] == [__version__]:
+        return None
+    return f"`contextduty` on PATH is {found} ({out or 'unknown version'}), not {__version__}"
+
+
 def claude_code_hooks_config(
-    policy: str | None = None, fail_closed: bool = False, command: str | None = None
+    policy: str | None = None,
+    fail_closed: bool = False,
+    command: str | None = None,
+    *,
+    portable: bool = True,
 ) -> dict[str, Any]:
     """The ``hooks`` block ContextDuty adds to a Claude Code settings file."""
-    handler = {"type": "command", "command": command or hook_command(policy, fail_closed)}
+    handler = {
+        "type": "command",
+        "command": command or hook_command(policy, fail_closed, portable=portable),
+    }
     timed = {**handler, "timeout": 30}
     return {
         "UserPromptSubmit": [{"hooks": [timed]}],
@@ -600,7 +651,8 @@ def install_claude_code(
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError(f'"hooks" in {path} must be an object')
-    for event, groups in claude_code_hooks_config(policy, fail_closed, command).items():
+    config = claude_code_hooks_config(policy, fail_closed, command, portable=scope == "project")
+    for event, groups in config.items():
         existing = hooks.get(event)
         hooks[event] = (existing if isinstance(existing, list) else []) + groups
     _write_settings(path, settings)

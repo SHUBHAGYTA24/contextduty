@@ -343,6 +343,15 @@ def _agent_hooks_command(args: argparse.Namespace) -> int:
         )
 
     if args.agent_command == "install":
+        if args.print_only or args.scope == "project":
+            problem = agent_hooks.path_version_mismatch()
+            if problem:
+                print(
+                    f"⚠️  {problem}. The hook calls `contextduty` by name, so Claude Code "
+                    "may run that one — upgrade it (pip install -U contextduty), or use "
+                    "--scope local/user, which pin this installation's absolute path.",
+                    file=sys.stderr,
+                )
         if args.print_only:
             config = agent_hooks.claude_code_hooks_config(args.policy, args.fail_closed)
             print(json.dumps({"hooks": config}, indent=2))

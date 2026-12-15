@@ -27,6 +27,14 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
   proxy that isn't running
 
 ### Fixed
+- **Private keys are masked in full.** Redaction worked line by line and the
+  key detectors match only the `-----BEGIN … PRIVATE KEY-----` header, so the
+  key material on the following lines survived every redaction path:
+  `redact`, notebooks, agent hooks, MCP, the proxy and `scrub`. Whole blocks
+  (header, body, END line) are now masked as one finding, including keys with
+  escaped `\n` in raw JSON, single-line keys and truncated keys. Covers RSA,
+  EC, DSA, OpenSSH, PKCS#8 and PGP private keys
+- `private_key_block` now also detects `-----BEGIN ENCRYPTED PRIVATE KEY-----`
 - **Proxy no longer forwards uninspected requests silently.** In the default
   fail-open mode, requests it can't inspect are now logged as `NOT INSPECTED`,
   shown in the live feed and audited as `proxy_uninspected`; previously they

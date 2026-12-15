@@ -268,3 +268,14 @@ def test_cli_audits_scrubbed_files(tmp_path):
     assert entry["operation"] == "scrub"
     assert entry["detector_counts"] == {"aws_key": 1}
     assert AWS not in log.read_text()
+
+
+def test_private_key_in_transcript_is_fully_masked(tmp_path, policy):
+    body = "MIIEowIBAAKCAQEAq8Zf2kT9wQ3pL7nV1xR4bY6cJ0dH5sE2uM8tK3gA9fW1oN7i"
+    key = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----"
+    p = transcript(tmp_path, {"type": "tool_result", "content": f"$ cat id_rsa\n{key}\n"})
+    report = scrub.scrub_file(p, policy, apply=True)
+    assert report.masked == {"private_key_block": 1}
+    out = p.read_text()
+    assert body[:24] not in out and "-----END" not in out
+    json.loads(out)

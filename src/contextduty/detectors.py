@@ -200,7 +200,11 @@ _PATTERNS: list[tuple[str, str, int]] = [
         r"['\"]([A-Za-z0-9!@#$%^&*()\-_=+]{8,})['\"]",
         0,
     ),
-    ("private_key_block", r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----", 0),
+    (
+        "private_key_block",
+        r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
+        0,
+    ),
     ("certificate_block", r"-----BEGIN CERTIFICATE-----", 0),
     ("pgp_private", r"-----BEGIN PGP PRIVATE KEY BLOCK-----", 0),
     (

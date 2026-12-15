@@ -40,10 +40,11 @@ def _plural(n: int, word: str) -> str:
 def format_text(result: ScanResult, base: Path | None = None) -> str:
     """One ``path:line:col  detector  action`` line per finding, then a summary."""
     lines = []
-    width = max((len(loc.detector) for loc in result.locations), default=0)
-    for loc in result.locations:
-        where = f"{display_path(loc.path, base)}:{loc.line}:{loc.column}"
-        lines.append(f"{where}  {loc.detector:<{width}}  {loc.action}")
+    wheres = [f"{display_path(loc.path, base)}:{loc.line}:{loc.column}" for loc in result.locations]
+    w_where = max(map(len, wheres), default=0)
+    w_det = max((len(loc.detector) for loc in result.locations), default=0)
+    for where, loc in zip(wheres, result.locations):
+        lines.append(f"{where:<{w_where}}  {loc.detector:<{w_det}}  {loc.action}")
 
     files = len({loc.path for loc in result.locations})
     if result.findings_count == 0:

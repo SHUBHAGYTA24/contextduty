@@ -369,6 +369,9 @@ def _merge_results(
     )
 
 
+# Version-control metadata directories that scan_dir never walks into.
+_VCS_DIRS: frozenset[str] = frozenset({".git", ".hg", ".svn"})
+
 # Default parallelism: use half the CPU cores (I/O-bound work, not CPU-bound).
 # Override with CONTEXTDUTY_WORKERS env var. Set to 1 to disable parallelism.
 _DEFAULT_WORKERS = max(1, (os.cpu_count() or 2) // 2)
@@ -405,6 +408,10 @@ def scan_dir(
     _seen_real: set[int] = set()
     _candidate_paths: list[Path] = []
     for p in sorted(glob):
+        # Never descend into version-control metadata (.git objects are
+        # compressed binaries; .git/config etc. are not the user's source).
+        if _VCS_DIRS.intersection(p.relative_to(root).parts):
+            continue
         if not p.is_file():
             continue
         try:

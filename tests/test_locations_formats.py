@@ -74,6 +74,18 @@ def test_scan_dir_merges_locations_in_path_order(repo):
     assert len(result.locations) == result.findings_count
 
 
+def test_scan_dir_skips_vcs_metadata(repo):
+    for vcs in (".git", ".hg", ".svn"):
+        (repo / vcs).mkdir()
+        (repo / vcs / "config").write_text(f"key = '{AWS}'\n")
+    result = scan_dir(repo, load_policy(None), workers=1)
+    assert not any(
+        part in {".git", ".hg", ".svn"} for f in result.files_scanned for part in Path(f).parts
+    )
+    assert all(".git" not in loc.path for loc in result.locations)
+    assert any(Path(f).name == "a.py" for f in result.files_scanned)
+
+
 def test_parallel_scan_keeps_locations(repo):
     for i in range(6):
         (repo / "src" / f"k{i}.py").write_text(f"k = '{AWS}'\n")

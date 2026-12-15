@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -104,29 +105,21 @@ def _run_demo_in(tmp: Path) -> None:
     # ── Scene 2: scan the file directly ──────────────────────────────────────
     _print()
     _step("Scene 2 — Scanning config.py")
-    _print(f"  {_DIM}$ contextduty scan config.py{_RESET}")
+    _print(f"  {_DIM}$ contextduty scan config.py --format text{_RESET}")
     _pause(0.5)
 
     from .engine import scan_file
+    from .formats import format_text
     from .policy import load_policy
 
     policy = load_policy(None)
     result = scan_file(config_file, policy)
 
-    report = {
-        "findings_count": result.findings_count,
-        "detector_counts": result.detector_counts,
-        "blocked": result.blocked,
-    }
     _print()
-    for line in json.dumps(report, indent=2).splitlines():
-        color = (
-            _RED
-            if any(k in line for k in ("findings", "true", "aws", "openai", "email", "stripe"))
-            else _RESET
-        )
+    for line in format_text(result, base=tmp).splitlines():
+        color = _RED if ":" in line and line[:1] != " " else _RESET
         _print(f"  {color}{line}{_RESET}")
-        time.sleep(0.02)
+        time.sleep(0.03)
 
     _print()
     _warn(
@@ -247,6 +240,9 @@ def _run_demo_in(tmp: Path) -> None:
         f"{dir_result.findings_count} PII values found — if a developer pastes this fixture into Cursor, all of it goes to OpenAI"
     )
 
+    # ── Scene 6: Claude Code agent hooks ─────────────────────────────────────
+    agent_blocked, agent_masked = _scene_agent_hooks(tmp)
+
     # ── Summary ───────────────────────────────────────────────────────────────
     _print()
     _print(f"{_BOLD}{'─' * 60}{_RESET}")
@@ -260,12 +256,22 @@ def _run_demo_in(tmp: Path) -> None:
     _print(
         f"  {_GREEN}✓{_RESET}  Directory scan found PII in test fixtures before Cursor could index them"
     )
+    if agent_blocked and agent_masked:
+        _print(
+            f"  {_GREEN}✓{_RESET}  Claude Code hooks blocked a secret in a prompt and masked one in tool output"
+        )
     _print(f"{'─' * 60}")
     _print()
     _print(f"{_BOLD}  Next steps{_RESET}")
     _print()
     _print("  Install the hook in your repo:")
     _print(f"    {_CYAN}contextduty install-hooks{_RESET}")
+    _print()
+    _print("  Protect Claude Code (prompts, file reads, shell output, MCP results):")
+    _print(f"    {_CYAN}contextduty agent-hooks install{_RESET}")
+    _print()
+    _print("  Gate CI and upload to GitHub code scanning:")
+    _print(f"    {_CYAN}uses: SHUBHAGYTA24/contextduty@v2.4.0{_RESET}")
     _print()
     _print("  Use with Claude / Cursor via MCP — add to ~/.cursor/mcp.json:")
     _print(
@@ -278,3 +284,76 @@ def _run_demo_in(tmp: Path) -> None:
     _print(f"  Docs: {_CYAN}https://github.com/SHUBHAGYTA24/contextduty{_RESET}")
     _print(f"{_BOLD}{'─' * 60}{_RESET}")
     _print()
+
+
+def _scene_agent_hooks(tmp: Path) -> tuple[bool, bool]:
+    """Run the real Claude Code hook handler on the two events it sees most."""
+    import io
+
+    from .agent_hooks import run_hook
+
+    _print()
+    _step("Scene 6 — Claude Code: what the agent never gets to see")
+    _print(f"  {_DIM}$ contextduty agent-hooks install{_RESET}")
+    _print(f"  {_DIM}  (registers this exact handler with Claude Code's hook system){_RESET}")
+    _pause(0.6)
+
+    def call(event: dict) -> dict:
+        out = io.StringIO()
+        # Keep demo events out of the user's real audit log.
+        previous = os.environ.get("CONTEXTDUTY_AUDIT_LOG")
+        os.environ["CONTEXTDUTY_AUDIT_LOG"] = "off"
+        try:
+            run_hook("claude-code", stdin=io.StringIO(json.dumps(event)), stdout=out)
+        finally:
+            if previous is None:
+                os.environ.pop("CONTEXTDUTY_AUDIT_LOG", None)
+            else:
+                os.environ["CONTEXTDUTY_AUDIT_LOG"] = previous
+        text = out.getvalue().strip()
+        return json.loads(text) if text else {}
+
+    _print()
+    _print(f"  {_DIM}You paste into Claude Code:{_RESET}")
+    _print(f'  {_DIM}  "why does AWS reject AKIACONTEXTDUTY0DEMO?"{_RESET}')
+    _pause(0.5)
+    decision = call(
+        {
+            "hook_event_name": "UserPromptSubmit",
+            "cwd": str(tmp),
+            "prompt": "why does AWS reject AKIACONTEXTDUTY0DEMO?",
+        }
+    )
+    blocked = decision.get("decision") == "block"
+    if blocked:
+        _print(f"  {_RED}{_BOLD}✗ Prompt blocked before it was sent{_RESET}")
+        _print(f"  {_DIM}  {decision['reason'].split('. ')[0]}.{_RESET}")
+
+    _pause(0.6)
+    _print()
+    _print(f"  {_DIM}The agent runs `cat .env`; the shell prints:{_RESET}")
+    _print(f"  {_DIM}  AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY{_RESET}")
+    _pause(0.5)
+    response = {
+        "stdout": "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n",
+        "stderr": "",
+        "interrupted": False,
+        "isImage": False,
+    }
+    decision = call(
+        {
+            "hook_event_name": "PostToolUse",
+            "cwd": str(tmp),
+            "tool_name": "Bash",
+            "tool_input": {"command": "cat .env"},
+            "tool_response": response,
+        }
+    )
+    updated = decision.get("hookSpecificOutput", {}).get("updatedToolOutput", {})
+    masked = bool(updated) and updated.get("stdout") != response["stdout"]
+    if masked:
+        _print(f"  {_GREEN}{_BOLD}✓ What the model actually receives:{_RESET}")
+        _print(f"  {_GREEN}  {updated['stdout'].strip()}{_RESET}")
+    _print()
+    _ok("Same policy as the git hook — now enforced inside the agent loop")
+    return blocked, masked

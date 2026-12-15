@@ -251,7 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: SHUBHAGYTA24/contextduty@main   # pin a release tag or commit SHA in production
+      - uses: SHUBHAGYTA24/contextduty@v2.4.0
         with:
           path: .                    # file or directory
           policy: .contextduty.json  # optional

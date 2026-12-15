@@ -153,6 +153,10 @@ Requests the proxy can't inspect, such as non-JSON bodies, are forwarded with a 
 
 ### MCP server
 
+[![contextduty MCP server](https://glama.ai/mcp/servers/SHUBHAGYTA24/contextduty/badges/score.svg)](https://glama.ai/mcp/servers/SHUBHAGYTA24/contextduty)
+
+Listed in the [Glama MCP server directory](https://glama.ai/mcp/servers/SHUBHAGYTA24/contextduty).
+
 ```json
 { "mcpServers": { "contextduty": { "command": "contextduty-mcp" } } }
 ```

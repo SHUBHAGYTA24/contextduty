@@ -7,6 +7,38 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Claude Code agent hooks** — `contextduty agent-hooks install` registers
+  ContextDuty with Claude Code's hook system (project, local or user scope):
+  - `UserPromptSubmit`: blocks prompts containing secrets before they are sent,
+    without echoing the prompt back into the session
+  - `PreToolUse`: denies `Read` of files containing secrets, `Write`/`Edit`/
+    `MultiEdit`/`NotebookEdit` that would hardcode a secret, and `Bash`
+    commands that inline one
+  - `PostToolUse`: redacts secrets from `Bash` output and from **any MCP tool's
+    result** before the model sees it
+  - Idempotent install that preserves existing settings and user hooks;
+    `uninstall` removes only ContextDuty's entries; `status` shows each scope
+  - `--print` emits the hooks block for `managed-settings.json` / MDM rollout;
+    `--fail-closed` blocks actions if the hook itself errors; `--policy` pins a policy
+  - Metadata-only audit entries (`~/.contextduty/audit.jsonl`, `CONTEXTDUTY_AUDIT_LOG`)
+    and team-collector events with `tool: "agent"`
+  - Robust to stale installs: `local`/`user` scopes pin this installation's absolute
+    path; project scope (shared) uses `contextduty` by name and `install` warns if
+    the one on PATH is a different version. Unless `--fail-closed`, any hook failure
+    (e.g. an old `contextduty` without `agent-hooks`) is non-blocking instead of
+    blocking every prompt
+
+### Changed
+- README: the MCP server section now describes what it does (tools an agent can
+  call); automatic redaction of other MCP servers' results comes from the agent hooks
+- ENTERPRISE.md: managed Claude Code hooks deployment pattern; refreshed stale
+  version pins and limitations
+
+---
+
 ## [2.3.0] — 2026-08-01
 
 ### Added

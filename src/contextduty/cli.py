@@ -278,7 +278,116 @@ def _parser() -> argparse.ArgumentParser:
     team_bypass.add_argument("--repo", default="", help="Repository identifier.")
     team_bypass.add_argument("--detail", default="git commit --no-verify", help="Bypass detail.")
 
+    # ── agent-hooks (Claude Code) ─────────────────────────────────────────────
+    agent_parser = subparsers.add_parser(
+        "agent-hooks",
+        help="Enforce the policy inside coding agents (Claude Code): block secrets in "
+        "prompts, file reads, writes and commands; redact command and MCP output.",
+    )
+    agent_sub = agent_parser.add_subparsers(dest="agent_command", required=True)
+
+    def _agent_common(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--agent", choices=["claude-code"], default="claude-code", help="Coding agent."
+        )
+
+    ai = agent_sub.add_parser("install", help="Register ContextDuty hooks with the agent.")
+    _agent_common(ai)
+    ai.add_argument(
+        "--scope",
+        choices=["project", "local", "user"],
+        default="project",
+        help="project: .claude/settings.json (shared with the team) · local: "
+        ".claude/settings.local.json (just you) · user: ~/.claude/settings.json (all projects).",
+    )
+    ai.add_argument(
+        "--policy",
+        default=None,
+        help="Pin a policy file (absolute path is stored). Default: the nearest "
+        ".contextduty.json above the agent's working directory, else the built-in default.",
+    )
+    ai.add_argument(
+        "--fail-closed",
+        dest="fail_closed",
+        action="store_true",
+        help="Block the action if the hook itself errors (default: fail open).",
+    )
+    ai.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="Print the hooks JSON instead of writing it — for managed-settings.json / MDM.",
+    )
+
+    au = agent_sub.add_parser("uninstall", help="Remove ContextDuty hooks from the agent.")
+    _agent_common(au)
+    au.add_argument("--scope", choices=["project", "local", "user"], default="project")
+
+    ast = agent_sub.add_parser("status", help="Show where ContextDuty hooks are installed.")
+    _agent_common(ast)
+
+    ar = agent_sub.add_parser("run", help="Hook handler (invoked by the agent; reads stdin).")
+    ar.add_argument("agent", choices=["claude-code"])
+    ar.add_argument("--policy", default=None, help="Policy file to enforce.")
+    ar.add_argument("--fail-closed", dest="fail_closed", action="store_true")
+
     return parser
+
+
+def _agent_hooks_command(args: argparse.Namespace) -> int:
+    from . import agent_hooks
+
+    if args.agent_command == "run":
+        return agent_hooks.run_hook(
+            args.agent, policy_override=args.policy, fail_closed=args.fail_closed
+        )
+
+    if args.agent_command == "install":
+        if args.print_only or args.scope == "project":
+            problem = agent_hooks.path_version_mismatch()
+            if problem:
+                print(
+                    f"⚠️  {problem}. The hook calls `contextduty` by name, so Claude Code "
+                    "may run that one — upgrade it (pip install -U contextduty), or use "
+                    "--scope local/user, which pin this installation's absolute path.",
+                    file=sys.stderr,
+                )
+        if args.print_only:
+            config = agent_hooks.claude_code_hooks_config(args.policy, args.fail_closed)
+            print(json.dumps({"hooks": config}, indent=2))
+            return 0
+        try:
+            path = agent_hooks.install_claude_code(
+                args.scope, policy=args.policy, fail_closed=args.fail_closed
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"✅ ContextDuty hooks installed for Claude Code → {path}")
+        print("   Prompts, file reads, writes and shell commands containing secrets are")
+        print("   blocked; secrets in command and MCP output are redacted.")
+        print("   Restart Claude Code (or run /hooks) to load them.")
+        if args.scope == "project":
+            print("   Commit .claude/settings.json so every teammate gets the same protection.")
+        return 0
+
+    if args.agent_command == "uninstall":
+        try:
+            path = agent_hooks.uninstall_claude_code(args.scope)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if path is None:
+            print(f"No ContextDuty hooks found in {agent_hooks.settings_path(args.scope)}")
+        else:
+            print(f"Removed ContextDuty hooks from {path}")
+        return 0
+
+    status = agent_hooks.claude_code_status()
+    for scope, installed in status.items():
+        mark = "✅" if installed else "—"
+        print(f"  {mark} {scope:<8} {agent_hooks.settings_path(scope)}")
+    return 0 if any(status.values()) else 1
 
 
 def _load_policy_with_fallback(policy_path: str) -> tuple[Path | None, object]:
@@ -445,6 +554,9 @@ def main() -> None:  # noqa: C901
         else:
             print(output)
         return
+
+    if args.command == "agent-hooks":
+        sys.exit(_agent_hooks_command(args))
 
     if args.command == "team":
         if args.team_command == "serve":

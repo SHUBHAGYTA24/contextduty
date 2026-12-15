@@ -80,7 +80,7 @@ Docker-based development environments).
 
 ```dockerfile
 # Install ContextDuty globally in the dev image
-RUN pip install contextduty==0.1.0
+RUN pip install contextduty>=2.4
 
 # Pre-install org policy
 COPY policies/contextduty/org-baseline.json /etc/contextduty/org-baseline.json
@@ -109,7 +109,7 @@ For organizations managing developer machines via configuration management tools
 # roles/developer-setup/tasks/contextduty.yml
 - name: Install ContextDuty
   pip:
-    name: contextduty==0.1.0
+    name: contextduty>=2.4
     state: present
 
 - name: Create ContextDuty config directory
@@ -157,6 +157,43 @@ https://security.your-org.com/contextduty/baseline-2026.json
 - Security team updates the policy at the URL — no changes required on developer machines
 - Policy updates take effect on the next scan without any engineer action
 - Different teams can extend the same base with team-specific detectors
+
+---
+
+### Pattern 5 — Managed Claude Code hooks (org-wide enforcement)
+
+Claude Code reads a **managed settings** file that users cannot override. Put
+ContextDuty's hooks there and every Claude Code session on the machine blocks
+secrets in prompts, file reads, writes and shell commands, and redacts secrets
+from command and MCP tool output — with no per-repo setup.
+
+**Generate the hooks block** (on any machine with ContextDuty installed):
+
+```bash
+contextduty agent-hooks install --print --fail-closed \
+  --policy /etc/contextduty/org-baseline.json > contextduty-hooks.json
+```
+
+**Deploy it** as (or merge it into) `managed-settings.json`:
+
+| OS | Path |
+|---|---|
+| macOS | `/Library/Application Support/ClaudeCode/managed-settings.json` |
+| Linux / WSL | `/etc/claude-code/managed-settings.json` |
+| Windows | `C:\Program Files\ClaudeCode\managed-settings.json` |
+
+or through your MDM (macOS profile domain `com.anthropic.claudecode`; Windows
+`HKLM\SOFTWARE\Policies\ClaudeCode`). To stop users disabling the control with
+their own settings, also set `"allowManagedHooksOnly": true` (see Anthropic's
+[managed settings](https://code.claude.com/docs/en/managed-settings) docs).
+
+Notes:
+- `--fail-closed` blocks the action if the hook itself errors (for example,
+  ContextDuty was uninstalled). Leave it off if availability matters more.
+- `--policy` pins an absolute policy path; without it, the hook uses the nearest
+  `.contextduty.json` above the session's working directory.
+- Decisions are written to `~/.contextduty/audit.jsonl` (metadata only) and, if
+  the policy has `report_to`, sent to your team collector as `tool: "agent"`.
 
 ---
 
@@ -276,11 +313,10 @@ For SOC 2 / HIPAA audits, collect:
 
 Be transparent with your security team about these:
 
-- **No directory scanning yet** — scan individual files, not `src/` directories. Roadmap.
-- **No GUI dashboard** — audit reporting is CLI + JSON. SIEM integration is the recommended path.
+- **Findings report counts, not locations** — `scan` output lists detectors and counts per run, not file/line. Roadmap.
 - **Phone detection is North American only** — international formats not yet supported.
 - **Free-text PII (names, locations)** — regex-based detection cannot catch these without NLP enabled. Install `contextduty[nlp]` and use `--nlp` flag, or complement with Presidio if required.
-- **Typed input is not intercepted** — ContextDuty intercepts file context injected by MCP clients, not text typed directly into chat.
+- **Typed input is intercepted in Claude Code only** — via `contextduty agent-hooks`. Cursor, Copilot and browser chat are not yet covered at the prompt level (the proxy covers their API traffic).
 - **Single maintainer** — see SUPPORT.md for current support model.
 
 ---

@@ -173,6 +173,7 @@ Output when working correctly:
   Listening on   127.0.0.1:8080
   Intercepting   21 AI API endpoints
   Policy         .contextduty.json
+  Failure mode   fail-open (AI requests that can't be inspected are forwarded with a warning; --fail-closed blocks them)
 
   Press Ctrl+C to stop.
 ```
@@ -182,6 +183,31 @@ Set your system HTTP proxy to `127.0.0.1:8080` or run:
 ```bash
 contextduty proxy start --set-system-proxy
 ```
+
+When the proxy exits (Ctrl+C, or a crash in foreground mode), it restores your system proxy settings.
+
+### 7d — Choose what happens when a request can't be inspected
+
+Some AI traffic can't be inspected: Cursor sends protobuf rather than JSON, a body can be malformed, or ContextDuty itself can hit an error. By default the proxy is **fail-open**: it forwards those requests, logs `NOT INSPECTED`, shows them in the live feed, and writes a `proxy_uninspected` entry to the audit log.
+
+To block them instead, start **fail-closed**:
+
+```bash
+contextduty proxy start --fail-closed       # remembered for later starts
+contextduty proxy start --no-fail-closed    # back to fail-open
+```
+
+Blocked requests get an HTTP 403 with error code `inspection_failed`. Fail-closed blocks every request to an in-scope AI host that has a non-JSON body, which includes Cursor's chat traffic. Requests with no body, and traffic to hosts that aren't AI APIs, are never affected.
+
+### 7e — If the proxy stops
+
+`contextduty proxy status` shows whether the proxy is running, its failure mode, and whether the system proxy routes traffic through it. It exits with code 1 if the system proxy still points at ContextDuty but the proxy isn't running. In that state, apps that use the system proxy can't connect anywhere: nothing leaks, but nothing works. Fix it by restarting the proxy, or restore your settings:
+
+```bash
+contextduty proxy stop      # restores system proxy settings, even after a crash
+```
+
+Apps that ignore the system proxy, and apps you haven't pointed at it, are never inspected. Enforcing that every machine routes through an inspection point needs a central gateway: see [ENTERPRISE.md](../ENTERPRISE.md).
 
 ---
 
@@ -419,6 +445,18 @@ Your system proxy is not set. Either:
 contextduty proxy start --set-system-proxy
 ```
 Or manually set HTTP/HTTPS proxy to `127.0.0.1:8080` in your OS network settings.
+
+### No internet connection after the proxy stopped
+The proxy process ended while your system proxy still pointed at it (for example, a daemon that crashed). Restore your settings:
+```bash
+contextduty proxy stop
+```
+
+### Requests to an AI tool fail with `inspection_failed`
+The proxy is running fail-closed and couldn't inspect that tool's requests (for example, Cursor's protobuf traffic). Either accept the block, or switch to fail-open, which forwards them with a warning:
+```bash
+contextduty proxy stop && contextduty proxy start --no-fail-closed
+```
 
 ### A detector is producing false positives
 Add an allow pattern in `.contextduty.json`:

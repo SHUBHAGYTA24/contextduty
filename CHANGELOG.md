@@ -7,6 +7,32 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Proxy fail-closed mode** — `contextduty proxy start --fail-closed` blocks
+  AI requests the proxy can't inspect (non-JSON bodies such as Cursor's
+  protobuf traffic, malformed JSON, internal errors) with a 403
+  `inspection_failed`, instead of forwarding them. Remembered for later starts;
+  `--no-fail-closed` switches back
+- `proxy status` shows the failure mode and whether the system proxy routes
+  traffic through ContextDuty, and exits 1 when the system proxy points at a
+  proxy that isn't running
+
+### Fixed
+- **Proxy no longer forwards uninspected requests silently.** In the default
+  fail-open mode, requests it can't inspect are now logged as `NOT INSPECTED`,
+  shown in the live feed and audited as `proxy_uninspected`; previously they
+  passed without a trace, and an internal error passed the request on unchecked
+- **`proxy stop` restores the system proxy after a crash.** It used to report
+  "No ContextDuty proxy is running" and leave the system proxy pointing at a
+  dead port, cutting off apps that use it
+- **Foreground `proxy start` cleans up when it exits.** mitmproxy now runs as a
+  child process with a PID file, so `proxy status` sees it, and
+  `--set-system-proxy` settings are restored on Ctrl+C or a crash
+
+---
+
 ## [2.4.1] — 2026-12-16
 
 ### Changed

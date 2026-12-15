@@ -2,11 +2,14 @@ name: Publish to PyPI
 
 # Triggers:
 #   - v*.*.* tag  → build + publish to PyPI + create GitHub Release
+#   - workflow_dispatch on a tag ref → same; release.yml uses this, because a
+#     tag pushed with GITHUB_TOKEN never fires `on: push`
 #   (TestPyPI job is disabled until trusted publisher is registered at
 #    https://test.pypi.org/manage/account/publishing/)
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:   # run with --ref vX.Y.Z; non-tag refs only build
 
 jobs:
   # ── 1. Build wheel + sdist ──────────────────────────────────────────────────

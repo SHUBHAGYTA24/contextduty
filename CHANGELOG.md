@@ -31,6 +31,25 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
     (e.g. an old `contextduty` without `agent-hooks`) is non-blocking instead of
     blocking every prompt
 
+- **Finding locations** — every scan now records where each counted finding is
+  (`path`, `line`, `column`, `end_column`, `detector`, `action`); JSON output gains
+  a `findings` list. Locations never include the matched value or any hash of it
+- **`contextduty scan --format text|sarif`** — `path:line:col` lines for humans, and
+  SARIF 2.1.0 (validated against the OASIS schema) for GitHub code scanning and
+  other SARIF consumers. `--report` writes the chosen format
+- **GitHub Action** (`uses: SHUBHAGYTA24/contextduty@…`) — installs ContextDuty,
+  annotates each finding on the PR, uploads SARIF to code scanning, and fails on
+  block-mode findings; outputs `findings` / `blocked` / `sarif-file`. The repo's
+  own scan workflow now runs it from the checkout
+- **Pre-commit hook shows `file:line:col`** for every finding, on blocked and
+  warning commits (re-run `contextduty install-hooks` to update existing hooks)
+
+### Fixed
+- **Pre-commit hook dropped its details:** it captured `scan`'s stderr together
+  with its JSON, so the "BLOCKED by policy" line broke parsing — blocked commits
+  showed no per-detector breakdown and findings were counted as 0. stderr is now
+  kept separate (and shown only on real errors)
+
 ### Changed
 - README: the MCP server section now describes what it does (tools an agent can
   call); automatic redaction of other MCP servers' results comes from the agent hooks

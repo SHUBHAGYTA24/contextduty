@@ -14,12 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install ContextDuty
-        run: pip install contextduty
-
+      # Dogfood the published action from this checkout. SARIF upload is off
+      # because src/ deliberately contains documented example secrets.
       - name: Scan source
-        run: contextduty scan src/ --policy .contextduty.json
+        uses: ./
+        with:
+          path: src/
+          policy: .contextduty.json
+          install: "."
+          upload-sarif: "false"

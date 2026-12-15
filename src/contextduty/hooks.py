@@ -63,6 +63,26 @@ fi
 BLOCKED=0
 FINDINGS=0
 
+# Print one "file:line:col  detector (action)" line per finding. The scan ran on
+# a temp copy of the staged blob, so the reported path is replaced by $CD_FILE.
+# Falls back to per-detector counts for older contextduty versions.
+CD_DETAILS='
+import json, os, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(0)
+name = os.environ.get("CD_FILE", "?")
+found = d.get("findings") or []
+for f in found:
+    print("  {{}}:{{}}:{{}}  {{}} ({{}})".format(name, f["line"], f["column"], f["detector"], f["action"]))
+if not found:
+    for det, count in d.get("detector_counts", {{}}).items():
+        print("  {{}}: {{}} finding(s)".format(det, count))
+for det in d.get("blocked_by", []):
+    print("  -> {{}} is set to block mode".format(det))
+'
+
 while IFS= read -r file; do
   # Scan the STAGED content, not the working-tree file, so that partially
   # staged changes (git add -p) are checked exactly as they will be committed.
@@ -86,8 +106,14 @@ while IFS= read -r file; do
     SCAN_ARGS+=(--audit-log "$CONTEXTDUTY_AUDIT_LOG")
   fi
 
-  OUTPUT=$(contextduty scan "${{SCAN_ARGS[@]}}" 2>&1); EXIT_CODE=$?
-  rm -f "$STAGED_BLOB"
+  # Keep stderr out of OUTPUT: it carries a "BLOCKED by policy" line that would
+  # break the JSON parsing below. Show it only for real errors (exit != 0/2).
+  SCAN_ERR=$(mktemp)
+  OUTPUT=$(contextduty scan "${{SCAN_ARGS[@]}}" 2>"$SCAN_ERR"); EXIT_CODE=$?
+  if [ "$EXIT_CODE" -ne 0 ] && [ "$EXIT_CODE" -ne 2 ]; then
+    cat "$SCAN_ERR" >&2
+  fi
+  rm -f "$STAGED_BLOB" "$SCAN_ERR"
 
   # Parse findings_count from JSON output
   COUNT=$(echo "$OUTPUT" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); print(d.get('findings_count',0))" 2>/dev/null || echo "0")
@@ -96,20 +122,11 @@ while IFS= read -r file; do
   if [ "$EXIT_CODE" -ne 0 ]; then
     echo ""
     echo "[ContextDuty] BLOCKED: $file"
-    echo "$OUTPUT" | python3 -c "
-import json, sys
-try:
-    d = json.loads(sys.stdin.read())
-    for det, count in d.get('detector_counts', {{}}).items():
-        print(f'  {{det}}: {{count}} finding(s)')
-    for det in d.get('blocked_by', []):
-        print(f'  → {{det}} is set to block mode')
-except Exception:
-    pass
-" 2>/dev/null || true
+    echo "$OUTPUT" | CD_FILE="$file" python3 -c "$CD_DETAILS" 2>/dev/null || true
     BLOCKED=1
   elif [ "$COUNT" -gt 0 ]; then
     echo "[ContextDuty] WARNING: $file — $COUNT finding(s) (not blocked by current policy)"
+    echo "$OUTPUT" | CD_FILE="$file" python3 -c "$CD_DETAILS" 2>/dev/null || true
   fi
 done <<< "$STAGED"
 
@@ -304,8 +321,11 @@ def pre_commit_entrypoint(files: list[str]) -> int:
 
         if result.findings_count > 0:
             print(f"[ContextDuty] {file_str}: {result.findings_count} finding(s)", file=sys.stderr)
-            for det, count in result.detector_counts.items():
-                print(f"  {det}: {count}", file=sys.stderr)
+            for loc in result.locations:
+                print(
+                    f"  {file_str}:{loc.line}:{loc.column}  {loc.detector} ({loc.action})",
+                    file=sys.stderr,
+                )
 
         if result.blocked:
             blocked = True

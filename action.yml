@@ -1,0 +1,111 @@
+name: "ContextDuty — secrets & PII scan"
+description: "Scan a repository for secrets and PII with ContextDuty. Fails on block-mode findings and uploads SARIF to GitHub code scanning. Matched values never leave the runner."
+author: "ContextDuty"
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  path:
+    description: "File or directory to scan."
+    required: false
+    default: "."
+  policy:
+    description: "Policy file (.contextduty.json). The built-in default policy is used if it doesn't exist."
+    required: false
+    default: ".contextduty.json"
+  install:
+    description: "pip requirement to install ContextDuty from, e.g. 'contextduty==2.4.0' or '.' for a checkout."
+    required: false
+    default: "contextduty"
+  python-version:
+    description: "Python version to run ContextDuty with."
+    required: false
+    default: "3.12"
+  upload-sarif:
+    description: "Upload results to GitHub code scanning (needs 'security-events: write'; private repos need GitHub Advanced Security)."
+    required: false
+    default: "true"
+  fail-on-block:
+    description: "Fail the step when a block-mode detector fires."
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Where to write the SARIF report."
+    required: false
+    default: "contextduty.sarif"
+
+outputs:
+  findings:
+    description: "Number of findings."
+    value: ${{ steps.scan.outputs.findings }}
+  blocked:
+    description: "'true' if a block-mode detector fired."
+    value: ${{ steps.scan.outputs.blocked }}
+  sarif-file:
+    description: "Path of the SARIF report."
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install ContextDuty
+      shell: bash
+      env:
+        CD_INSTALL: ${{ inputs.install }}
+      run: python -m pip install --quiet --disable-pip-version-check "$CD_INSTALL"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        CD_PATH: ${{ inputs.path }}
+        CD_POLICY: ${{ inputs.policy }}
+        CD_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        set +e
+        contextduty scan "$CD_PATH" --policy "$CD_POLICY" --format sarif > "$CD_SARIF"
+        code=$?
+        set -e
+        if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+          echo "::error::contextduty scan failed (exit $code)"
+          exit "$code"
+        fi
+        # One annotation + log line per finding, built from the SARIF (no values in it).
+        python - "$CD_SARIF" <<'PY'
+        import json, sys
+        run = json.load(open(sys.argv[1]))["runs"][0]
+        kind = {"error": "error", "warning": "warning", "note": "notice"}
+        def data(v):  # workflow-command escaping for the message
+            return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        def prop(v):  # ...and for properties, which also reserve ':' and ','
+            return data(v).replace(":", "%3A").replace(",", "%2C")
+        for r in run["results"]:
+            loc = r["locations"][0]["physicalLocation"]
+            uri, reg = loc["artifactLocation"]["uri"], loc["region"]
+            props = (f"file={prop(uri)},line={reg['startLine']},col={reg['startColumn']},"
+                     f"title={prop('ContextDuty ' + r['ruleId'])}")
+            print(f"::{kind.get(r['level'], 'warning')} {props}::{data(r['message']['text'])}")
+        print(f"ContextDuty: {len(run['results'])} finding(s)")
+        PY
+        findings=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))['runs'][0]['results']))" "$CD_SARIF")
+        echo "findings=$findings" >> "$GITHUB_OUTPUT"
+        if [ "$code" -eq 2 ]; then echo "blocked=true" >> "$GITHUB_OUTPUT"; else echo "blocked=false" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Upload SARIF to code scanning
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: contextduty
+
+    - name: Enforce policy
+      if: ${{ inputs.fail-on-block == 'true' && steps.scan.outputs.blocked == 'true' }}
+      shell: bash
+      run: |
+        echo "::error::ContextDuty: a block-mode detector fired — see the annotations above."
+        exit 1

@@ -236,20 +236,38 @@ Report fields include:
 
 ## CI Integration
 
-**Fail pipeline if any sensitive values are found in a specific file:**
+**GitHub Actions** — annotate findings on the PR, upload SARIF to code scanning,
+fail on block-mode findings:
 
 ```yaml
 # .github/workflows/contextduty.yml
-name: ContextDuty scan
+name: ContextDuty
 on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write   # for the code-scanning upload
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install contextduty
-      - run: contextduty scan src/config.py --policy .contextduty.json
-      - run: contextduty scan .env.example --policy .contextduty.json
+      - uses: SHUBHAGYTA24/contextduty@main   # pin a release tag or commit SHA in production
+        with:
+          path: .                    # file or directory
+          policy: .contextduty.json  # optional
+          # upload-sarif: "false"    # private repos without GitHub Advanced Security
+```
+
+For an org baseline, point `policy` at a file that `extends` your central policy
+URL. On a private repo without GitHub Advanced Security, set
+`upload-sarif: "false"`; annotations and the pass/fail gate still work.
+
+**Any other CI** (GitLab, Jenkins, Buildkite, …):
+
+```bash
+pip install contextduty
+contextduty scan . --policy .contextduty.json --format text   # exit 2 = blocked
+contextduty scan . --format sarif --report contextduty.sarif   # e.g. GitLab SAST report
 ```
 
 **With audit log shipped to S3:**
@@ -313,7 +331,6 @@ For SOC 2 / HIPAA audits, collect:
 
 Be transparent with your security team about these:
 
-- **Findings report counts, not locations** — `scan` output lists detectors and counts per run, not file/line. Roadmap.
 - **Phone detection is North American only** — international formats not yet supported.
 - **Free-text PII (names, locations)** — regex-based detection cannot catch these without NLP enabled. Install `contextduty[nlp]` and use `--nlp` flag, or complement with Presidio if required.
 - **Typed input is intercepted in Claude Code only** — via `contextduty agent-hooks`. Cursor, Copilot and browser chat are not yet covered at the prompt level (the proxy covers their API traffic).

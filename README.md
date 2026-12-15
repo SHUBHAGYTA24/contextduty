@@ -87,7 +87,7 @@ flowchart LR
 | **HTTPS proxy** | Intercepts 21 AI API hosts, redacts secrets from request bodies in-flight | `contextduty proxy start` |
 | **MCP server** | Scan/redact tools an agent can call on text and files | `contextduty-mcp` |
 | **Agent hooks** | Blocks secrets in Claude Code prompts, file reads, writes and shell commands; redacts command and MCP tool output before the model sees it | `contextduty agent-hooks install` |
-| **CI/CD** | Policy-as-code gate — PRs with secrets exit non-zero | `contextduty scan src/` |
+| **CI/CD** | Policy-as-code gate — block-mode findings fail the build, with file:line annotations and SARIF for GitHub code scanning | [GitHub Action](#ci--github-code-scanning) · `contextduty scan src/` |
 
 ---
 
@@ -109,7 +109,9 @@ pip install 'contextduty[proxy]'      # live HTTPS interception
 Scan or redact anything:
 
 ```bash
-contextduty scan src/                          # JSON findings report
+contextduty scan src/                          # JSON: counts + every finding's file/line/column
+contextduty scan src/ --format text            # src/config.py:12:9  aws_key  block
+contextduty scan src/ --format sarif > cd.sarif   # SARIF 2.1.0 for code scanning
 contextduty scan --nlp src/                    # add Presidio NLP PII detection
 contextduty redact --in raw.txt --out clean.txt
 ```
@@ -156,6 +158,33 @@ They're discovered automatically and merged with the built-ins. With no plugin
 installed, behavior is unchanged.
 
 > 📊 **Benchmarked:** 100k prompts, fully local — p99 latency ~13 ms, precision 1.000, F1 0.94 (0.99 at threshold 0.4). See [benchmarks/README.md](benchmarks/README.md).
+
+---
+
+### CI & GitHub code scanning
+
+The repo is also a GitHub Action. It annotates every finding on the PR diff, uploads SARIF to the **Security → Code scanning** tab, and fails the job when a `block`-mode detector fires:
+
+```yaml
+# .github/workflows/contextduty.yml
+name: ContextDuty
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write   # for the code-scanning upload
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: SHUBHAGYTA24/contextduty@main   # pin a release tag or commit SHA in production
+        with:
+          path: .                    # file or directory
+          policy: .contextduty.json  # optional
+          # upload-sarif: "false"    # private repos without GitHub Advanced Security
+```
+
+Outputs: `findings`, `blocked`, `sarif-file`. Reports contain only path, line, column, detector and policy action — never the matched value or any hash of it — so they're safe to upload. Exit codes for any other CI: `0` clean or non-blocking findings, `2` blocked.
 
 ---
 
@@ -260,7 +289,7 @@ The dashboard shows **coverage** (which endpoints are live vs. dark >24h), **lea
 | `contextduty install-hooks` / `uninstall-hooks` | Manage the git pre-commit hook |
 | `contextduty agent-hooks [install\|uninstall\|status]` | Enforce the policy inside Claude Code (prompts, reads, writes, shell, MCP output) |
 | `contextduty proxy [setup\|start\|stop\|status]` | Manage the HTTPS interception proxy |
-| `contextduty scan <file\|dir> [--nlp] [--verify]` | Scan and print JSON findings (`--verify` checks if found keys are live) |
+| `contextduty scan <file\|dir> [--format json\|text\|sarif] [--nlp] [--verify]` | Scan; report each finding's file/line/column (`--verify` checks if found keys are live). Exit 2 if blocked |
 | `contextduty redact --in <f> --out <f>` | Write a redacted copy |
 | `contextduty dashboard` / `report` | Audit dashboard / log summary |
 | `contextduty team serve [--demo]` | Self-hosted fleet dashboard (metadata-only) — try `--demo` |
@@ -293,6 +322,7 @@ Architecture: `engine.py` (scan/redact), `detectors.py` (60 patterns), `policy.p
 - [x] Claude Code hooks — prompts, file reads, writes, shell commands, MCP output
 - [ ] Cursor / Codex agent hooks
 - [ ] VS Code / Cursor extension
+- [x] File/line locations, text + SARIF output, GitHub Action with code-scanning upload
 - [ ] Prometheus metrics endpoint
 - [ ] International + domain-specific detector packs
 

@@ -123,6 +123,91 @@ def _is_allowed(value: str, detector_name: str, policy: Policy) -> bool:
     return any(re.search(pattern, value) for pattern in patterns)
 
 
+# ── Multi-line key blocks ────────────────────────────────────────────────────
+# The line-based detectors only ever see a key's BEGIN header, so redacting
+# line by line would leave the key material on the following lines in place.
+# Redaction paths therefore mask whole blocks first: header, body and END line,
+# as one finding. Body lines may be separated by real newlines or by escaped
+# ``\n`` (keys inside raw JSON). A block with no END line (truncated) takes the
+# base64 runs that follow the header, so ordinary text after it survives.
+
+_KEY_BODY = r"(?:[A-Za-z0-9+/=:,.\s-]|\\[rn]){0,20000}?"
+_KEY_TAIL = r"(?:(?:\s|\\[rn])+[A-Za-z0-9+/=]{16,})+"
+
+
+def _key_block_patterns(kind: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    full = re.compile(rf"-----BEGIN (?P<kind>{kind})-----{_KEY_BODY}-----END (?P=kind)-----")
+    truncated = re.compile(rf"-----BEGIN (?:{kind})-----{_KEY_TAIL}")
+    return full, truncated
+
+
+_KEY_BLOCKS: dict[str, tuple[re.Pattern[str], re.Pattern[str]]] = {
+    "private_key_block": _key_block_patterns(r"(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY"),
+    "pgp_private": _key_block_patterns(r"PGP PRIVATE KEY BLOCK"),
+}
+
+
+def _mask_key_blocks(
+    text: str,
+    policy: Policy,
+    detector_counts: dict[str, int],
+    blocked_detectors: set[str],
+) -> str:
+    """Mask whole private-key blocks in *text* (redaction paths only).
+
+    Each block counts as one finding of its detector, exactly as the header
+    alone would in a scan, so counts match between ``scan`` and ``redact``.
+    """
+    if "-----BEGIN " not in text:
+        return text
+    for name, patterns in _KEY_BLOCKS.items():
+        if name not in policy.detectors:
+            continue
+        mode = _effective_mode(policy, name)
+        if mode == "warn":
+            continue  # warn never changes text; the line pass still counts it
+
+        def mask(match: re.Match[str], name: str = name, mode: str = mode) -> str:
+            value = match.group(0)
+            if _is_allowed(value, name, policy):
+                return value
+            detector_counts[name] = detector_counts.get(name, 0) + 1
+            if mode == "block":
+                blocked_detectors.add(name)
+            return stable_mask(name, value)
+
+        for pattern in patterns:
+            text = pattern.sub(mask, text)
+    return text
+
+
+def _redact_text(
+    text: str,
+    detectors: list[Detector],
+    policy: Policy,
+    detector_counts: dict[str, int],
+    blocked_detectors: set[str],
+) -> str:
+    """Redact *text*: whole key blocks first, then line by line."""
+    text = _mask_key_blocks(text, policy, detector_counts, blocked_detectors)
+    return "".join(
+        _apply_findings(
+            line,
+            _scan_line(line, detectors),
+            policy,
+            detector_counts,
+            blocked_detectors,
+            redact_blocked=True,
+        )
+        for line in text.splitlines(keepends=True)
+    )
+
+
+def _redact_lines(lines: list[str], *args) -> list[str]:
+    """Redact a list of lines (notebook sources/outputs) as one text."""
+    return _redact_text("".join(lines), *args).splitlines(keepends=True)
+
+
 def _active_detectors(policy: Policy) -> list[Detector]:
     active = [detector for detector in get_all_detectors() if detector.name in policy.detectors]
     for name, pattern_str in policy.custom_detectors.items():
@@ -469,61 +554,21 @@ def _redact_notebook(input_path: Path, output_path: Path, policy: Policy) -> Sca
     with input_path.open("r", encoding="utf-8", errors="replace") as f:
         nb = json.load(f)
 
+    args = (detectors, policy, detector_counts, blocked_detectors)
     for cell in nb.get("cells", []):
         source = cell.get("source", [])
         if isinstance(source, list):
-            cell["source"] = [
-                _apply_findings(
-                    line,
-                    _scan_line(line, detectors),
-                    policy,
-                    detector_counts,
-                    blocked_detectors,
-                    redact_blocked=True,
-                )
-                for line in source
-            ]
+            cell["source"] = _redact_lines(source, *args)
         elif isinstance(source, str):
-            lines = source.splitlines(keepends=True)
-            cell["source"] = "".join(
-                _apply_findings(
-                    line,
-                    _scan_line(line, detectors),
-                    policy,
-                    detector_counts,
-                    blocked_detectors,
-                    redact_blocked=True,
-                )
-                for line in lines
-            )
+            cell["source"] = _redact_text(source, *args)
         for output in cell.get("outputs", []):
             text = output.get("text", [])
             if isinstance(text, list):
-                output["text"] = [
-                    _apply_findings(
-                        line,
-                        _scan_line(line, detectors),
-                        policy,
-                        detector_counts,
-                        blocked_detectors,
-                        redact_blocked=True,
-                    )
-                    for line in text
-                ]
+                output["text"] = _redact_lines(text, *args)
             data = output.get("data", {})
             for mime_type, mime_lines in data.items():
                 if isinstance(mime_lines, list):
-                    data[mime_type] = [
-                        _apply_findings(
-                            line,
-                            _scan_line(line, detectors),
-                            policy,
-                            detector_counts,
-                            blocked_detectors,
-                            redact_blocked=True,
-                        )
-                        for line in mime_lines
-                    ]
+                    data[mime_type] = _redact_lines(mime_lines, *args)
 
     with output_path.open("w", encoding="utf-8") as f:
         json.dump(nb, f, indent=1, ensure_ascii=False)
@@ -558,16 +603,10 @@ def redact_file(input_path: Path, output_path: Path, policy: Policy) -> ScanResu
     detector_counts: dict[str, int] = {}
     blocked_detectors: set[str] = set()
 
-    with (
-        input_path.open("r", encoding="utf-8", errors="replace") as source,
-        output_path.open("w", encoding="utf-8") as target,
-    ):
-        for line in source:
-            findings = _scan_line(line, detectors)
-            updated = _apply_findings(
-                line, findings, policy, detector_counts, blocked_detectors, redact_blocked=True
-            )
-            target.write(updated)
+    # Read whole: key blocks span lines and must be masked as a unit.
+    content = input_path.read_text(encoding="utf-8", errors="replace")
+    redacted = _redact_text(content, detectors, policy, detector_counts, blocked_detectors)
+    output_path.write_text(redacted, encoding="utf-8")
 
     findings_count = sum(detector_counts.values())
     blocked = len(blocked_detectors) > 0
@@ -596,14 +635,7 @@ def scan_text(text: str, policy: Policy) -> ScanTextResult:
     detectors = _active_detectors(policy)
     detector_counts: dict[str, int] = {}
     blocked_detectors: set[str] = set()
-    redacted_lines: list[str] = []
-
-    for line in text.splitlines(keepends=True):
-        findings = _scan_line(line, detectors)
-        updated = _apply_findings(
-            line, findings, policy, detector_counts, blocked_detectors, redact_blocked=True
-        )
-        redacted_lines.append(updated)
+    redacted = _redact_text(text, detectors, policy, detector_counts, blocked_detectors)
 
     findings_count = sum(detector_counts.values())
     blocked = len(blocked_detectors) > 0
@@ -615,7 +647,7 @@ def scan_text(text: str, policy: Policy) -> ScanTextResult:
     )
     return ScanTextResult(
         scan=scan_result,
-        redacted_text="".join(redacted_lines),
+        redacted_text=redacted,
     )
 
 

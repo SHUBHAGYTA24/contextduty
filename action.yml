@@ -1,5 +1,5 @@
 name: "ContextDuty — secrets & PII scan"
-description: "Scan a repository for secrets and PII with ContextDuty. Fails on block-mode findings and uploads SARIF to GitHub code scanning. Matched values never leave the runner."
+description: "Scan for secrets and PII, fail on block-mode findings, upload SARIF to code scanning. Matched values never leave the runner."
 author: "ContextDuty"
 branding:
   icon: "shield"

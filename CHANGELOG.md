@@ -7,7 +7,7 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [2.5.0] — 2026-12-16
 
 ### Added
 - **`contextduty scrub`** — finds and masks secrets that AI agents already
@@ -45,6 +45,12 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 - **Foreground `proxy start` cleans up when it exits.** mitmproxy now runs as a
   child process with a PID file, so `proxy status` sees it, and
   `--set-system-proxy` settings are restored on Ctrl+C or a crash
+
+### Changed
+- README: release and download badges; GitHub Action pinned to `@v2.5.0`
+
+### Stats
+- 501 tests
 
 ---
 

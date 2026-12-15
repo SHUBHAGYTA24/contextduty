@@ -143,9 +143,12 @@ Writes ignore files for Cursor, GitHub Copilot, Codeium / Windsurf, Tabnine, Ama
 pip install 'contextduty[proxy]'
 contextduty proxy setup         # one-time: install the local CA and configure the system proxy
 contextduty proxy start         # also: stop | status
+contextduty proxy start --fail-closed   # block requests it can't inspect
 ```
 
 Intercepts requests to 21 AI API hosts, including OpenAI, Anthropic, Google Gemini, Azure OpenAI and Mistral, and redacts secrets from request bodies before they leave the machine.
+
+Requests the proxy can't inspect, such as non-JSON bodies, are forwarded with a warning and an audit entry by default; `--fail-closed` blocks them instead. If the proxy stops while it's set as the system proxy, apps that use it can't connect (nothing leaks); `contextduty proxy stop` restores your settings, and `contextduty proxy status` reports the state.
 
 ### MCP server
 
@@ -168,7 +171,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: SHUBHAGYTA24/contextduty@v2.4.1
+      - uses: SHUBHAGYTA24/contextduty@v2.5.0
         with:
           path: .
           policy: .contextduty.json   # optional

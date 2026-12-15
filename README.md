@@ -10,6 +10,7 @@ Stop secrets and PII from reaching AI assistants, coding agents and AI APIs, bef
 [![Total downloads](https://img.shields.io/pepy/dt/contextduty?label=downloads)](https://pepy.tech/projects/contextduty)
 [![Monthly downloads](https://img.shields.io/pypi/dm/contextduty?label=downloads)](https://pypistats.org/packages/contextduty)
 [![Python versions](https://img.shields.io/pypi/pyversions/contextduty)](https://pypi.org/project/contextduty/)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-ContextDuty-2088FF?logo=github)](https://github.com/marketplace/actions/contextduty-secrets-pii-scan)
 [![CI](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml/badge.svg)](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13902/badge)](https://www.bestpractices.dev/projects/13902)
@@ -159,6 +160,8 @@ Requests the proxy can't inspect, such as non-JSON bodies, are forwarded with a 
 Exposes `contextduty_scan_text`, `contextduty_scan` and `contextduty_redact` to any MCP client. To redact the output of *other* MCP servers automatically, use the [agent hooks](#coding-agents-claude-code).
 
 ### GitHub Action
+
+Available on the [GitHub Marketplace](https://github.com/marketplace/actions/contextduty-secrets-pii-scan).
 
 ```yaml
 name: ContextDuty

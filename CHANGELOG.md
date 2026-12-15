@@ -7,6 +7,17 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **MCP tool definitions rewritten** so agents can pick and call the right tool:
+  each description now says what is detected, what comes back, when to use which
+  tool, and what is written. They also state that results never include matched
+  values (except detectors set to `warn`), that `contextduty_redact` overwrites
+  `outputPath`, and that a missing `policyPath` falls back to the default policy.
+- MCP tools now declare `outputSchema` (matching their `structuredContent`) and
+  annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+
 ## [2.5.0] — 2026-12-16
 
 ### Added

@@ -1,187 +1,152 @@
+<div align="center">
+
 # ContextDuty
 
-> **The local-first prompt firewall — stop secrets and PII from reaching any AI tool, before the prompt ever leaves your machine.**
+**The local-first prompt firewall for AI tools.**<br>
+Stop secrets and PII from reaching AI assistants, coding agents and AI APIs, before anything leaves your machine.
 
-[![PyPI version](https://img.shields.io/pypi/v/contextduty.svg)](https://pypi.org/project/contextduty/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/contextduty.svg)](https://pypi.org/project/contextduty/)
+[![Python](https://img.shields.io/pypi/pyversions/contextduty.svg)](https://pypi.org/project/contextduty/)
 [![CI](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml/badge.svg)](https://github.com/SHUBHAGYTA24/contextduty/actions/workflows/ci.yml)
-[![MCP Compatible](https://img.shields.io/badge/MCP-compatible-purple.svg)](https://modelcontextprotocol.io)
-[![Tests](https://img.shields.io/badge/tests-445%20passing-brightgreen.svg)](#)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13902/badge)](https://www.bestpractices.dev/projects/13902)
-[![OpenSSF Baseline](https://www.bestpractices.dev/projects/13902/baseline)](https://www.bestpractices.dev/projects/13902)
 
-**Try it live:** [ContextDuty demo on Hugging Face Spaces](https://huggingface.co/spaces/shubhagyta-24/contextduty) · **Detection brain:** [Microsoft Presidio](https://github.com/microsoft/presidio)
+[Quick start](#quick-start) · [Documentation](docs/USER_MANUAL.md) · [Live demo](https://huggingface.co/spaces/shubhagyta-24/contextduty) · [Enterprise](ENTERPRISE.md) · [Changelog](CHANGELOG.md)
 
-**For teams & enterprises:** metadata-only [fleet dashboard](#teams--fleet-visibility-metadata-only) · centrally-managed signed policy · [deployment guide →](ENTERPRISE.md)
+<img src="demo/contextduty-firewall.gif" alt="ContextDuty finding secrets with file:line:col, blocking a git commit, and blocking and masking secrets inside two live Claude Code sessions" width="820">
+
+<sub>Every frame is a real command, including two live Claude Code sessions. Reproduce it with <code>bash demo/firewall_demo.sh</code>.</sub>
+
+</div>
+
+---
+
+## Overview
+
+Developers leak credentials and customer data into AI tools every day: a key pasted into a prompt, a `.env` file indexed by an IDE assistant, a coding agent that runs `cat config.py`. Traditional DLP never sees these flows.
+
+ContextDuty enforces **one policy** everywhere that data can reach a model: your IDE, git, coding agents, MCP tools, AI-API traffic and CI. Detection combines 60 deterministic secret detectors with [Microsoft Presidio](https://github.com/microsoft/presidio) for NLP-based PII. Everything runs locally: no SaaS, no telemetry, MIT-licensed.
+
+## Features
+
+- **Coding-agent hooks:** blocks secrets in Claude Code prompts, file reads, writes and shell commands, and masks them in shell and MCP tool output before the model sees them.
+- **Git pre-commit hook:** stops secrets from entering history and shows exactly where they are (`config.py:2:19  openai_key`).
+- **IDE protection:** writes ignore files so 6 AI assistants never index sensitive files.
+- **AI-API proxy:** redacts secrets from requests to 21 AI API hosts in flight.
+- **MCP server:** gives agents scan and redact tools.
+- **CI and GitHub code scanning:** a GitHub Action with PR annotations and SARIF 2.1.0 upload.
+- **Policy as code:** one JSON file sets `block`, `warn` or `redact` per detector, with layered org baselines and hash-pinned remote policies.
+- **Fleet visibility for teams:** a self-hosted dashboard built on metadata only. Matched values never leave the endpoint.
+
+## Installation
 
 ```bash
 pip install contextduty
-contextduty protect          # stop all AI tools from indexing your secrets
-contextduty install-hooks    # block commits that contain secrets
-contextduty agent-hooks install   # stop secrets in Claude Code prompts, reads & commands
 ```
 
-![ContextDuty live: scan with file:line:col, a blocked git commit, and real Claude Code sessions — a prompt with a key blocked, `cat .env` output masked](demo/contextduty-firewall.gif)
+Requires Python 3.10+. Optional extras:
 
-> **Every frame above is a real command** — including two live Claude Code sessions.
-> Reproduce it: `bash demo/firewall_demo.sh` · or run the 30-second built-in tour: `contextduty demo`.
-> Presidio detects PII in a string; ContextDuty **enforces** it — in your commits,
-> inside the agent loop, on the wire.
-
-### New in 2.4
-
-- **Claude Code hooks** — `contextduty agent-hooks install` blocks secrets in prompts, file reads, writes and shell commands, and masks them in shell and **MCP tool output** before the model sees it. [→](#coding-agents--claude-code-hooks)
-- **Exact locations + SARIF** — every finding now has `file:line:col`; `--format text|sarif`; and the repo is a **GitHub Action** that annotates PRs and uploads to code scanning. [→](#ci--github-code-scanning)
-- **Pre-commit hook shows where** — blocked commits list `config.py:2:19  openai_key (block)` (and a bug that hid the hook's details is fixed).
-- MCP server answers `ping`; directory scans skip `.git/`. Full list in the [changelog](CHANGELOG.md).
-
-**Contents:** [Why](#why) · [What it is](#what-it-is-and-what-it-isnt) · [Enforcement surfaces](#the-six-enforcement-surfaces) · [Quick start](#quick-start) · [Detection](#detection) · [Policy](#policy) · [Coding agents](#coding-agents--claude-code-hooks) · [Teams](#teams--fleet-visibility-metadata-only) · [Commands](#commands) · [Roadmap](#roadmap)
-
----
-
-## Why
-
-By 2026, **34.8% of data developers paste into AI tools is sensitive** (Cyberhaven). A secret leaks the moment it's typed into a prompt — long before it ever reaches a repo. Traditional DLP can't see that flow, and enterprise AI plans don't stop an engineer pasting a key into Cursor.
-
-ContextDuty closes every door a developer leaks through — the IDE, a git commit, what you type into a coding agent, live AI-API traffic, and MCP tool calls — with **one install, one policy, zero cloud**.
-
-## What it is (and what it isn't)
-
-ContextDuty is **not** a new PII detector. Detection is hard and already solved — so the NLP layer is powered by **[Microsoft Presidio](https://github.com/microsoft/presidio)** (with a spaCy fallback), plus 60 deterministic regex detectors for secrets.
-
-ContextDuty is the **enforcement fabric around that detection**: it wires it into the places developers actually leak — git, the IDE, coding agents, AI-API traffic and MCP, governs everything with a portable block/warn/redact policy, and runs **100% locally** — no data leaves your machine, no SaaS, MIT-licensed.
-
-> **Presidio is the brain. ContextDuty is the firewall.**
-
-| | Microsoft Presidio | GitGuardian `ggshield` | Cloud DLP (Aona/Lasso/Nightfall) | **ContextDuty** |
-|---|---|---|---|---|
-| PII detection | ✅ (we use it) | ❌ | ✅ | ✅ via Presidio |
-| Secret detection | partial | ✅ (secrets only) | ✅ | ✅ 60 detectors |
-| Git pre-commit hook | ❌ | ✅ | ❌ | ✅ |
-| IDE indexing block (`.cursorignore`…) | ❌ | ❌ | ❌ | ✅ |
-| Live HTTPS proxy over AI-API traffic | ❌ | ❌ | network/browser | ✅ |
-| MCP server | ❌ | ❌ | ❌ | ✅ |
-| Coding-agent hooks (prompt / read / write / shell) | ❌ | ❌ | ❌ | ✅ Claude Code |
-| Portable block/warn/redact policy | operators only | limited | cloud console | ✅ one JSON, all surfaces |
-| Local-first — nothing leaves the machine | ✅ | cloud engine | ❌ SaaS | ✅ |
-| Fleet visibility without shipping content | ❌ | partial (cloud) | ❌ raw data in SaaS | ✅ metadata-only |
-| Open-source | ✅ | ❌ | ❌ | ✅ MIT |
-
----
-
-## The six enforcement surfaces
-
-```mermaid
-flowchart LR
-    WS["🗂️ Your workspace\n.env · keys/ · config"] --> CD
-
-    subgraph CD["ContextDuty — 60 regex detectors + Presidio NLP"]
-        L1["IDE ignore files"]
-        L2["git pre-commit hook"]
-        L3["HTTPS proxy (21 AI APIs)"]
-        L4["MCP server"]
-        L5["CI / CD"]
-        L6["Coding-agent hooks"]
-    end
-
-    CD --> AI["✅ AI tools protected\nCursor · Copilot · Claude · Windsurf · Cody · Amazon Q · …"]
-```
-
-| Surface | What it does | Command |
-|---|---|---|
-| **IDE ignore** | Generates ignore files for 6 AI tools so secrets are never indexed | `contextduty protect` |
-| **Git hook** | Pre-commit scan blocks secrets from entering history | `contextduty install-hooks` |
-| **HTTPS proxy** | Intercepts 21 AI API hosts, redacts secrets from request bodies in-flight | `contextduty proxy start` |
-| **MCP server** | Scan/redact tools an agent can call on text and files | `contextduty-mcp` |
-| **Agent hooks** | Blocks secrets in Claude Code prompts, file reads, writes and shell commands; redacts command and MCP tool output before the model sees it | `contextduty agent-hooks install` |
-| **CI/CD** | Policy-as-code gate — block-mode findings fail the build, with file:line annotations and SARIF for GitHub code scanning | [GitHub Action](#ci--github-code-scanning) · `contextduty scan src/` |
-
----
+| Extra | Adds |
+|---|---|
+| `contextduty[presidio]` | NLP PII detection: names, organisations, locations (recommended) |
+| `contextduty[proxy]` | The HTTPS proxy for AI-API traffic (mitmproxy) |
+| `contextduty[all]` | Everything above |
 
 ## Quick start
 
+From the root of a git repository:
+
 ```bash
-pip install contextduty          # core (regex detectors, hooks, CLI)
-cd your-project/                 # run from your git root
-
-contextduty init                 # create .contextduty.json policy
-contextduty protect              # write ignore files for all 6 AI tools
-contextduty install-hooks        # block secret-bearing commits
-contextduty agent-hooks install  # enforce the same policy inside Claude Code
-contextduty demo                 # 30-second tour, runs real scans in a temp dir
-
-# Optional extras
-pip install 'contextduty[presidio]'   # NLP PII detection (recommended)
-pip install 'contextduty[proxy]'      # live HTTPS interception
+contextduty init                  # create a .contextduty.json policy
+contextduty protect               # hide sensitive files from AI IDE assistants
+contextduty install-hooks         # block commits that contain secrets
+contextduty agent-hooks install   # enforce the policy inside Claude Code
 ```
 
-Scan or redact anything:
+Try it without touching your own code. This runs real scans in a temporary directory:
 
 ```bash
-contextduty scan src/                          # JSON: counts + every finding's file/line/column
-contextduty scan src/ --format text            # src/config.py:12:9  aws_key  block
-contextduty scan src/ --format sarif > cd.sarif   # SARIF 2.1.0 for code scanning
-contextduty scan --nlp src/                    # add Presidio NLP PII detection
+contextduty demo
+```
+
+## Usage
+
+### Scan and redact
+
+```bash
+contextduty scan src/                         # JSON report
+contextduty scan src/ --format text           # src/config.py:12:9  aws_key  block
+contextduty scan src/ --format sarif > cd.sarif
+contextduty scan src/ --nlp                   # add Presidio PII detection
+contextduty scan src/ --verify                # check whether found keys are live (opt-in)
 contextduty redact --in raw.txt --out clean.txt
 ```
 
----
+`scan` exits with `2` when a `block`-mode detector fires, so it works as a gate in any CI system. `--verify` makes one read-only call to the key's own provider (GitHub, OpenAI, Stripe, Slack), never to ContextDuty.
 
-## Detection
-
-**60 built-in regex detectors** across Cloud/Infra, VCS/CI, Payment, Messaging, AI/ML, Databases, Generic secrets, IaC, PII, Healthcare, and Crypto/Web3 — including `aws_key`, `github_pat`, `stripe_secret`, `openai_key`, `postgres_dsn`, `ssh`/`pgp` keys, `credit_card`, `ssn`, `jwt_token`, and more. See [`detectors.py`](src/contextduty/detectors.py) for the full list.
-
-**Presidio NLP** catches unstructured PII regex can't — person names, organizations, locations, dates — running entirely locally:
+### Coding agents (Claude Code)
 
 ```bash
-pip install 'contextduty[presidio]'
-python -m spacy download en_core_web_sm
-contextduty scan --nlp src/
+contextduty agent-hooks install                 # this repo: .claude/settings.json
+contextduty agent-hooks install --scope user    # every project on this machine
+contextduty agent-hooks status
 ```
 
-**Live-key verification** (`--verify`, opt-in) — for the keys that support it (GitHub, OpenAI, Stripe, Slack), ContextDuty can make a single read-only call to the credential's *own* provider to tell an active secret from a revoked one, so you triage the real leaks first. It never phones home to ContextDuty — the check goes straight to the issuer.
+| Event | Result |
+|---|---|
+| A prompt contains a secret | Blocked before it is sent, and not echoed back |
+| The agent reads a file with secrets | Denied; the agent is told to ask you |
+| The agent writes a secret, or inlines one in a command | Denied, with guidance to use an environment variable |
+| Shell or MCP tool output contains a secret | Masked (`<AWS_KEY_1a5d44a2dc>`) before the model sees it |
+
+Hooks can't rewrite prompts, so `redact`-mode findings in prompts are blocked; `warn` findings are logged and allowed. On tool calls, `email` and `phone` default to `warn` unless your policy sets them. If the hook itself fails, the action is allowed with a warning; add `--fail-closed` to block instead. For organisation-wide enforcement through Claude Code's managed settings, see [ENTERPRISE.md](ENTERPRISE.md#pattern-5--managed-claude-code-hooks-org-wide-enforcement).
+
+### Git pre-commit hook
 
 ```bash
-contextduty scan --verify src/config.py   # 🔴 LIVE vs ⚪ inactive per finding
+contextduty install-hooks       # remove with: contextduty uninstall-hooks
 ```
 
-**Deterministic masks:** `AKIAIOSFODNN7EXAMPLE` always becomes `<AWS_KEY_1a5d44a2dc>` — same value, same mask, everywhere — so audit logs stay correlatable without storing raw secrets.
+```text
+[ContextDuty] BLOCKED: config.py
+  config.py:1:17  postgres_dsn (block)
+  config.py:2:19  openai_key (block)
+```
 
-**Custom detectors** (no code, no redeploy):
+### IDE assistants
+
+```bash
+contextduty protect             # also: protect watch | protect status
+```
+
+Writes ignore files for Cursor, GitHub Copilot, Codeium / Windsurf, Tabnine, Amazon Q and Sourcegraph Cody.
+
+### AI-API proxy
+
+```bash
+pip install 'contextduty[proxy]'
+contextduty proxy setup         # one-time: install the local CA and configure the system proxy
+contextduty proxy start         # also: stop | status
+```
+
+Intercepts requests to 21 AI API hosts, including OpenAI, Anthropic, Google Gemini, Azure OpenAI and Mistral, and redacts secrets from request bodies before they leave the machine.
+
+### MCP server
 
 ```json
-{ "custom_detectors": { "employee_id": "\\bEMP-[0-9]{6}\\b" } }
+{ "mcpServers": { "contextduty": { "command": "contextduty-mcp" } } }
 ```
 
-**Detector plugins** (for packaged, distributable detector sets) — a separately
-installed package can contribute detectors without editing the core, by
-registering a factory under the `contextduty.detectors` entry-point group:
+Exposes `contextduty_scan_text`, `contextduty_scan` and `contextduty_redact` to any MCP client. To redact the output of *other* MCP servers automatically, use the [agent hooks](#coding-agents-claude-code).
 
-```toml
-# in the plugin package's pyproject.toml
-[project.entry-points."contextduty.detectors"]
-my_pack = "my_package.detectors:load"   # load() -> list[Detector]
-```
-
-They're discovered automatically and merged with the built-ins. With no plugin
-installed, behavior is unchanged.
-
-> 📊 **Benchmarked:** 100k prompts, fully local — p99 latency ~13 ms, precision 1.000, F1 0.94 (0.99 at threshold 0.4). See [benchmarks/README.md](benchmarks/README.md).
-
----
-
-### CI & GitHub code scanning
-
-The repo is also a GitHub Action. It annotates every finding on the PR diff, uploads SARIF to the **Security → Code scanning** tab, and fails the job when a `block`-mode detector fires:
+### GitHub Action
 
 ```yaml
-# .github/workflows/contextduty.yml
 name: ContextDuty
 on: [push, pull_request]
 permissions:
   contents: read
-  security-events: write   # for the code-scanning upload
+  security-events: write          # for the code-scanning upload
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -189,153 +154,116 @@ jobs:
       - uses: actions/checkout@v4
       - uses: SHUBHAGYTA24/contextduty@v2.4.1
         with:
-          path: .                    # file or directory
-          policy: .contextduty.json  # optional
-          # upload-sarif: "false"    # private repos without GitHub Advanced Security
+          path: .
+          policy: .contextduty.json   # optional
+          # upload-sarif: "false"     # private repos without GitHub Advanced Security
 ```
 
-Outputs: `findings`, `blocked`, `sarif-file`. Reports contain only path, line, column, detector and policy action — never the matched value or any hash of it — so they're safe to upload. Exit codes for any other CI: `0` clean or non-blocking findings, `2` blocked.
+The action annotates findings on the PR, uploads SARIF to **Security → Code scanning**, and fails the job on `block`-mode findings. Outputs: `findings`, `blocked`, `sarif-file`. Reports contain path, line, column, detector and action only: never the matched value or a hash of it.
 
----
-
-## Policy
-
-```jsonc
-{
-  "mode": "redact",                                  // redact | warn | block
-  "detectors": ["email", "aws_key", "openai_key", "postgres_dsn"],
-  "detector_modes": { "aws_key": "block" },          // per-detector override
-  "allow_patterns": { "email": ["@example\\.com$"] },// known-safe values
-  "extends": "../../policies/org-baseline.json"      // team baseline + repo override
-}
-```
-
-| Mode | Behavior |
-|---|---|
-| `redact` | Replace matches with deterministic masks |
-| `warn` | Log findings, don't modify or block |
-| `block` | Exit non-zero — for CI and pre-commit hard stops |
-
-Compliance baselines included: [`policies/soc2-baseline.json`](policies/soc2-baseline.json), [`policies/hipaa-baseline.json`](policies/hipaa-baseline.json).
-
-**Central policy distribution** — `extends` also takes an HTTPS URL, so every repo can inherit one org baseline from a single source of truth. Remote policies are integrity-pinned with a SHA-256 hash and plain `http://` is rejected, so a tampered or man-in-the-middled baseline can't silently loosen everyone's rules:
-
-```jsonc
-{ "extends": { "url": "https://policies.acme.com/org-baseline.json",
-               "sha256": "9f2c…" } }
-```
-
----
-
-## Notebooks, MCP & dashboard
-
-**Jupyter / Colab / Databricks** — one import, zero config:
+### Notebooks
 
 ```python
 from contextduty.notebook import guard, redact
-guard("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")  # prints a warning
-clean = redact("db = postgres://admin:secret@prod:5432/app")               # → <POSTGRES_DSN_…>
+
+guard(text)            # prints a warning if the text contains secrets or PII
+clean = redact(text)   # returns the text with sensitive values masked
 ```
 
-**MCP server** — gives an agent `scan_text` / `scan` / `redact` tools it can call on content before using it. (To redact *other* MCP servers' results automatically, use the [agent hooks](#coding-agents--claude-code-hooks).)
+Works in Jupyter, Colab and Databricks.
 
-```json
-{ "mcpServers": { "contextduty": { "command": "contextduty-mcp" } } }
+## Configuration
+
+Policy lives in `.contextduty.json`; create one with `contextduty init`.
+
+```jsonc
+{
+  "mode": "redact",                                    // default action: redact | warn | block
+  "detectors": ["aws_key", "openai_key", "postgres_dsn", "email"],
+  "detector_modes": { "aws_key": "block" },            // per-detector override
+  "allow_patterns": { "email": ["@example\\.com$"] },  // known-safe values
+  "custom_detectors": { "employee_id": "\\bEMP-[0-9]{6}\\b" },
+  "extends": "../policies/org-baseline.json"           // inherit a team baseline
+}
 ```
 
-**Audit dashboard** — local web UI, all data stays on your machine:
-
-```bash
-contextduty dashboard --demo   # synthetic data
-contextduty dashboard          # reads ~/.contextduty/audit.jsonl
-```
-
----
-
-## Coding agents — Claude Code hooks
-
-The git hook and the proxy never see what you **type** into an agent, or what the agent **reads and runs** on its own. Claude Code's [hooks](https://code.claude.com/docs/en/hooks) do, so ContextDuty plugs the same policy into them:
-
-```bash
-contextduty agent-hooks install            # this repo → .claude/settings.json (commit it to cover the team)
-contextduty agent-hooks install --scope user   # every project on this machine
-contextduty agent-hooks status
-```
-
-| When | What happens |
+| Mode | Behaviour |
 |---|---|
-| You submit a prompt containing a secret | Blocked before it is sent — and the prompt isn't echoed back into the session |
-| The agent reads a file containing secrets | Read denied; the agent is told to ask you instead |
-| The agent writes a secret into a file, or inlines one in a shell command | Denied, with "use an environment variable" guidance |
-| A shell command or **any MCP tool** returns a secret | Redacted to a deterministic `<DETECTOR_…>` mask before the model sees it |
+| `redact` | Replace matches with deterministic masks |
+| `warn` | Log the finding; don't modify or block |
+| `block` | Exit non-zero (CI, pre-commit) or deny the action (agent hooks) |
 
-Policy semantics: a hook can allow or deny a prompt but can't rewrite it, so `redact`-mode findings are blocked like `block` ones; `warn` findings are logged and allowed. On tool calls, `email` and `phone` default to `warn` (they're in every `pyproject.toml`, `git log` and commit trailer) unless your policy sets them explicitly — prompts get the policy exactly as written. Every decision is logged, metadata only, to `~/.contextduty/audit.jsonl` (`CONTEXTDUTY_AUDIT_LOG=off` to disable) and reported to your [team collector](#teams--fleet-visibility-metadata-only) if enrolled. A hook call takes ~0.1 s. If the hook itself fails (e.g. ContextDuty was uninstalled), the action is allowed with a warning; add `--fail-closed` to block instead. `--scope local`/`user` pin the absolute path of the install you ran it from; the shared project scope calls `contextduty` from PATH, so keep that up to date.
+- **Central policy:** `extends` also accepts `{ "url": "https://…", "sha256": "…" }`. Remote policies must use HTTPS and match the pinned hash.
+- **Baselines:** [SOC 2](policies/soc2-baseline.json) and [HIPAA](policies/hipaa-baseline.json) starting points are included.
+- **Validation:** `contextduty policy validate` resolves and checks a layered policy.
 
-For fleets, `contextduty agent-hooks install --print` emits the hooks block for Claude Code's `managed-settings.json`, which users can't override — see [ENTERPRISE.md](ENTERPRISE.md#pattern-5--managed-claude-code-hooks-org-wide-enforcement).
+## Detection
 
----
+- **60 regex detectors:** cloud and infrastructure keys, VCS and CI tokens, payment, messaging and AI/ML keys, database DSNs, private keys, JWTs, IaC secrets, and PII such as card numbers and SSNs. See [`detectors.py`](src/contextduty/detectors.py).
+- **NLP PII:** [Microsoft Presidio](https://github.com/microsoft/presidio), with a spaCy fallback, finds names, organisations, locations and dates locally (`--nlp`).
+- **Deterministic masks:** the same value always maps to the same mask, so logs stay correlatable without storing secrets.
+- **Plugins:** separately installed packages can add detectors through the `contextduty.detectors` entry-point group, with no change to the core.
 
-## Teams — fleet visibility, metadata only
+**Performance:** across 100k prompts, run fully locally, p99 latency is about 13 ms and precision is 1.000. Methodology is in [benchmarks/](benchmarks/README.md).
 
-Everything above runs per-developer. For a team, ContextDuty adds a **self-hosted control plane** that answers "is the whole fleet actually protected?" — *without ever collecting the sensitive data itself*.
+## Teams and enterprise
 
-Each endpoint reports only **counts and metadata** — how many secrets were caught, which detectors fired, whether the pre-commit hook was bypassed with `--no-verify` — never the matched values, file contents, or masked tokens. The sanitizer allow-lists a fixed set of fields and drops everything else, so the metadata-only guarantee is enforced in code, not policy.
+A self-hosted collector and fleet dashboard show which endpoints are protected, leaks prevented, top detectors, and commits that bypassed the hook with `--no-verify`. Endpoints report **counts and metadata only**: an allow-list sanitizer drops matched values, file contents and masks before anything is sent.
 
 ```bash
-contextduty team serve --demo         # spin up the fleet dashboard on a synthetic fleet
-contextduty team serve --token <secret> --store fleet.jsonl   # real, self-hosted collector
-contextduty team enroll --url https://collector.acme.com --token <secret>   # point a repo at it
+contextduty team serve --demo                                   # try it on a synthetic fleet
+contextduty team serve --token <secret> --store fleet.jsonl     # self-hosted collector
+contextduty team enroll --url https://collector.example.com --token <secret>
 ```
 
-The dashboard shows **coverage** (which endpoints are live vs. dark >24h), **leaks prevented**, **top detectors**, and a **bypass feed** of `--no-verify` commits. It's single-tenant and self-hosted today; the roadmap is a managed, per-enterprise deployment. Because it's metadata-only, it gives security teams fleet oversight that cloud DLP can't — no source code or secrets ever leave the developer's machine.
+Deployment patterns, managed Claude Code hooks and rollout guidance are in [ENTERPRISE.md](ENTERPRISE.md).
 
----
+## How it compares
 
-## Commands
+| | Presidio | ggshield | Cloud DLP | **ContextDuty** |
+|---|:-:|:-:|:-:|:-:|
+| PII detection | ✅ | — | ✅ | ✅ via Presidio |
+| Secret detection | partial | ✅ | ✅ | ✅ |
+| Git pre-commit hook | — | ✅ | — | ✅ |
+| Coding-agent hooks | — | — | — | ✅ |
+| IDE indexing protection | — | — | — | ✅ |
+| AI-API traffic redaction | — | — | network / browser | ✅ |
+| MCP server | — | — | — | ✅ |
+| Runs fully locally | ✅ | — | — | ✅ |
+| Open source | ✅ | — | — | ✅ |
 
-| Command | Description |
+Presidio detects PII in text. ContextDuty builds on it and enforces the result wherever data reaches an AI tool.
+
+## Documentation
+
+| Guide | Covers |
 |---|---|
-| `contextduty protect [watch\|status]` | Write/auto-update ignore files for all 6 AI tools |
-| `contextduty install-hooks` / `uninstall-hooks` | Manage the git pre-commit hook |
-| `contextduty agent-hooks [install\|uninstall\|status]` | Enforce the policy inside Claude Code (prompts, reads, writes, shell, MCP output) |
-| `contextduty proxy [setup\|start\|stop\|status]` | Manage the HTTPS interception proxy |
-| `contextduty scan <file\|dir> [--format json\|text\|sarif] [--nlp] [--verify]` | Scan; report each finding's file/line/column (`--verify` checks if found keys are live). Exit 2 if blocked |
-| `contextduty redact --in <f> --out <f>` | Write a redacted copy |
-| `contextduty dashboard` / `report` | Audit dashboard / log summary |
-| `contextduty team serve [--demo]` | Self-hosted fleet dashboard (metadata-only) — try `--demo` |
-| `contextduty team enroll --url <u>` | Point this repo's policy at a team collector |
-| `contextduty policy validate` | Validate and resolve a layered policy |
-| `contextduty init` | Create a default `.contextduty.json` |
-| `contextduty demo` | 30-second walkthrough: real scan, redaction, blocked commit and Claude Code hook decisions in a temp dir |
-
----
-
-## Local development
-
-```bash
-git clone https://github.com/SHUBHAGYTA24/contextduty
-cd contextduty
-pip install -e ".[dev]"
-make check    # format + lint + tests
-```
-
-Architecture: `engine.py` (scan/redact), `detectors.py` (60 patterns), `policy.py` (layered policy), `nlp/` (Presidio + spaCy), `proxy/` (mitmproxy field-walker), `adapters/ide.py` (AI tool registry), `dashboard.py` (audit UI). See [docs/USER_MANUAL.md](docs/USER_MANUAL.md).
+| [User manual](docs/USER_MANUAL.md) | Full CLI and configuration reference |
+| [Enterprise guide](ENTERPRISE.md) | Fleet rollout, managed settings, CI patterns |
+| [Architecture](ARCHITECTURE.md) | How the engine, adapters and proxy fit together |
+| [Threat model](THREAT_MODEL.md) | What ContextDuty protects against, and what it doesn't |
+| [Changelog](CHANGELOG.md) | Release history |
 
 ## Roadmap
 
-- [x] 60 detectors · git hook · MCP · HTTPS proxy (21 APIs) · 6 IDE ignore files
-- [x] Presidio NLP PII detection · notebook API · audit dashboard · policy layering
-- [x] Local 100k-row latency/quality benchmark · hosted demo Space
-- [x] Team layer — self-hosted, metadata-only fleet dashboard · `--no-verify` bypass detection
-- [x] Opt-in live-key verification · signed (HTTPS + SHA-256) central policy distribution
-- [ ] Managed, per-enterprise team deployment
-- [x] Claude Code hooks — prompts, file reads, writes, shell commands, MCP output
-- [ ] Cursor / Codex agent hooks
+- [ ] Cursor and Codex agent hooks
 - [ ] VS Code / Cursor extension
-- [x] File/line locations, text + SARIF output, GitHub Action with code-scanning upload
+- [ ] Managed, per-enterprise team deployment
 - [ ] Prometheus metrics endpoint
-- [ ] International + domain-specific detector packs
+- [ ] International and domain-specific detector packs
+
+## Contributing
+
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Commits need a DCO sign-off (`git commit -s`).
+
+```bash
+git clone https://github.com/SHUBHAGYTA24/contextduty && cd contextduty
+pip install -e ".[dev]"
+make check        # lint + tests
+```
+
+Found a missing or misfiring detector? [Open an issue](https://github.com/SHUBHAGYTA24/contextduty/issues). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT. Built on [Microsoft Presidio](https://github.com/microsoft/presidio). Issues and PRs welcome — [open an issue](https://github.com/SHUBHAGYTA24/contextduty/issues) if a detector is missing or misfiring.
+[MIT](LICENSE)

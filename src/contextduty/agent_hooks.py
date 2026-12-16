@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import BINARY_EXTENSIONS
-from .engine import ScanResult, scan_file, scan_text
+from .engine import ScanResult, _effective_mode, scan_file, scan_text
 from .policy import Policy, load_policy
 
 __all__ = [
@@ -111,7 +111,7 @@ class Verdict:
 
 
 def _mode(policy: Policy, detector: str) -> str:
-    return policy.detector_modes.get(detector, policy.mode)
+    return _effective_mode(policy, detector)
 
 
 def _deny_counts(counts: dict[str, int], policy: Policy) -> dict[str, int]:

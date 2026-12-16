@@ -29,7 +29,7 @@ Stop secrets and PII from reaching AI assistants, coding agents and AI APIs, bef
 
 Developers leak credentials and customer data into AI tools every day: a key pasted into a prompt, a `.env` file indexed by an IDE assistant, a coding agent that runs `cat config.py`. Traditional DLP never sees these flows.
 
-ContextDuty enforces **one policy** everywhere that data can reach a model: your IDE, git, coding agents, MCP tools, AI-API traffic and CI. Detection combines 60 deterministic secret detectors with [Microsoft Presidio](https://github.com/microsoft/presidio) for NLP-based PII. Everything runs locally: no SaaS, no telemetry, MIT-licensed.
+ContextDuty enforces **one policy** everywhere that data can reach a model: your IDE, git, coding agents, MCP tools, AI-API traffic and CI. Detection combines 61 deterministic secret detectors, which also look inside base64, hex and URL-encoded text, with [Microsoft Presidio](https://github.com/microsoft/presidio) for NLP-based PII. Everything runs locally: no SaaS, no telemetry, MIT-licensed.
 
 ## Features
 
@@ -209,7 +209,8 @@ Policy lives in `.contextduty.json`; create one with `contextduty init`.
   "detector_modes": { "aws_key": "block" },            // per-detector override
   "allow_patterns": { "email": ["@example\\.com$"] },  // known-safe values
   "custom_detectors": { "employee_id": "\\bEMP-[0-9]{6}\\b" },
-  "extends": "../policies/org-baseline.json"           // inherit a team baseline
+  "extends": "../policies/org-baseline.json",          // inherit a team baseline
+  "decode_encoded": true                               // also scan inside encoded text (default)
 }
 ```
 
@@ -225,7 +226,9 @@ Policy lives in `.contextduty.json`; create one with `contextduty init`.
 
 ## Detection
 
-- **60 regex detectors:** cloud and infrastructure keys, VCS and CI tokens, payment, messaging and AI/ML keys, database DSNs, private keys, JWTs, IaC secrets, and PII such as card numbers and SSNs. See [`detectors.py`](src/contextduty/detectors.py).
+- **61 regex detectors:** cloud and infrastructure keys, VCS and CI tokens, payment, messaging and AI/ML keys, database DSNs, private keys, JWTs, IaC secrets, and PII such as card numbers and SSNs. See [`detectors.py`](src/contextduty/detectors.py).
+- **Encoded secrets:** base64, base64url, hex and URL-encoded tokens are decoded (up to two levels deep) and scanned with the same detectors, so `QUtJQ...` is caught like the key it encodes and gets the same mask. Only decodings that produce readable text count, and work is capped per token, per line and per scan. Set `"decode_encoded": false` to turn it off.
+- **Partly masked copies:** `partial_secret` flags a value like `sk_live_4eC3****7dc` next to a key name. It is a weak signal, so it defaults to `warn` and never blocks unless your policy sets its mode.
 - **NLP PII:** [Microsoft Presidio](https://github.com/microsoft/presidio), with a spaCy fallback, finds names, organisations, locations and dates locally (`--nlp`).
 - **Deterministic masks:** the same value always maps to the same mask, so logs stay correlatable without storing secrets.
 - **Plugins:** separately installed packages can add detectors through the `contextduty.detectors` entry-point group, with no change to the core.

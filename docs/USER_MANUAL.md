@@ -424,6 +424,50 @@ Suppress specific false positives without disabling a whole detector:
 
 ---
 
+## Encoded and partly masked secrets
+
+A secret that has been base64-, hex- or URL-encoded doesn't look like a secret to a
+regex, but any model can decode it. ContextDuty decodes such tokens and runs the same
+detectors on the result:
+
+| In the text | Found as |
+|---|---|
+| `creds: QUtJQUlPU0ZPRE5ON0VYQU1QTEU=` | `aws_key` |
+| `blob=414b4941494f53464f444e4e374558414d504c45` | `aws_key` |
+| `?db=postgres%3A%2F%2Fadmin%3A...` | `postgres_dsn` |
+| base64 of base64 of a key | the key's detector (two levels deep at most) |
+
+- A finding points at the encoded token (`file:line:col`), uses the policy mode of the
+  detector that matched, and gets the same mask as the plain secret would.
+- `allow_patterns` are checked against the decoded value.
+- Only decodings that produce readable text count. Hashes, UUIDs, nonces, images and
+  other binary data decode to bytes that aren't text, so they are ignored.
+- Limits keep it fast on any input: tokens of 16–512 characters, at most 64 decode
+  attempts a line, and a budget of 64 KiB of decoding per scan (set
+  `CONTEXTDUTY_DECODE_BUDGET` to change it). Past the budget, the rest of that scan is
+  matched as plain text only.
+- Known limit: a secret split across a line break inside wrapped base64 isn't found
+  unless each line decodes on its own (true for standard 76-character MIME lines).
+
+To turn decoding off:
+
+```json
+{ "decode_encoded": false }
+```
+
+**Partly masked copies.** The `partial_secret` detector flags values like
+`api_key = sk_live_4eC3****7dc` or `GITHUB_TOKEN="ghp_R8x...uQi"`: a key name, then a
+real prefix and suffix around `****`, `...`, `…`, `••••` or `xxxx`. Masked copies often
+mean the full value was shown somewhere else. It is a weak signal, so its default mode is
+`warn` (reported, never blocked or changed) whatever your global `mode` is. Set it
+explicitly to change that:
+
+```json
+{ "detector_modes": { "partial_secret": "block" } }
+```
+
+---
+
 ## Policy inheritance
 
 Share a baseline policy across all repos:

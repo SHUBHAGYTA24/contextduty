@@ -57,6 +57,8 @@ Requires Python 3.10+. Optional extras:
 | `contextduty[proxy]` | The HTTPS proxy for AI-API traffic (mitmproxy) |
 | `contextduty[all]` | Everything above |
 
+The NLP extras also need spaCy's English model, which isn't on PyPI: run `python -m spacy download en_core_web_sm` once after installing.
+
 ## Quick start
 
 From the root of a git repository:
@@ -178,7 +180,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: SHUBHAGYTA24/contextduty@v2.5.0
+      - uses: SHUBHAGYTA24/contextduty@v2.6.0
         with:
           path: .
           policy: .contextduty.json   # optional

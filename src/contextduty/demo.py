@@ -271,7 +271,7 @@ def _run_demo_in(tmp: Path) -> None:
     _print(f"    {_CYAN}contextduty agent-hooks install{_RESET}")
     _print()
     _print("  Gate CI and upload to GitHub code scanning:")
-    _print(f"    {_CYAN}uses: SHUBHAGYTA24/contextduty@v2.5.0{_RESET}")
+    _print(f"    {_CYAN}uses: SHUBHAGYTA24/contextduty@v2.6.0{_RESET}")
     _print()
     _print("  Use with Claude / Cursor via MCP — add to ~/.cursor/mcp.json:")
     _print(

@@ -560,7 +560,9 @@ def main() -> None:  # noqa: C901
                 print(
                     "\n⚠️  NLP not available. Install with:\n"
                     "  pip install contextduty[presidio]   # recommended\n"
-                    "  pip install contextduty[nlp]        # spaCy fallback",
+                    "  pip install contextduty[nlp]        # spaCy fallback\n"
+                    "then download the model once:\n"
+                    "  python -m spacy download en_core_web_sm",
                     file=sys.stderr,
                 )
         # Live-key verification (optional, opt-in — makes network calls)

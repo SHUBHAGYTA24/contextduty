@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Iterable
 
 from .config import BINARY_EXTENSIONS
+from .decode import MAX_DEPTH, DecodeBudget, iter_encoded
 from .detectors import Detector, get_all_detectors, stable_mask
-from .policy import Policy
+from .policy import DEFAULT_DETECTOR_MODES, Policy
 
 __all__ = [
     "Finding",
@@ -52,6 +53,10 @@ class Finding:
     value: str
     start: int = 0
     end: int = 0
+    # For a match found inside encoded text: *value* is the decoded secret
+    # (so masks, allow-patterns and verification see the real value) and
+    # *raw* is the encoded token that start/end point at.
+    raw: str = ""
 
 
 @dataclass(frozen=True)
@@ -114,7 +119,10 @@ class ScanResult:
 
 def _effective_mode(policy: Policy, detector_name: str) -> str:
     """Return the mode for a specific detector, falling back to the global policy mode."""
-    return policy.detector_modes.get(detector_name, policy.mode)
+    mode = policy.detector_modes.get(detector_name)
+    if mode is not None:
+        return mode
+    return DEFAULT_DETECTOR_MODES.get(detector_name, policy.mode)
 
 
 def _is_allowed(value: str, detector_name: str, policy: Policy) -> bool:
@@ -190,10 +198,11 @@ def _redact_text(
 ) -> str:
     """Redact *text*: whole key blocks first, then line by line."""
     text = _mask_key_blocks(text, policy, detector_counts, blocked_detectors)
+    budget = DecodeBudget() if policy.decode_encoded else False
     return "".join(
         _apply_findings(
             line,
-            _scan_line(line, detectors),
+            _scan_line(line, detectors, decode=budget),
             policy,
             detector_counts,
             blocked_detectors,
@@ -219,11 +228,57 @@ def _active_detectors(policy: Policy) -> list[Detector]:
     return active
 
 
-def _scan_line(line: str, detectors: Iterable[Detector]) -> list[Finding]:
+def _scan_line(
+    line: str, detectors: Iterable[Detector], decode: bool | DecodeBudget = False
+) -> list[Finding]:
+    """Run *detectors* on *line*; with *decode*, also on its encoded tokens.
+
+    A match inside a base64, hex or URL-encoded token is reported with the
+    token's span and the decoded value. A token already covered by a plain
+    match is left alone, so nothing is counted twice. Pass a
+    :class:`DecodeBudget` to share one decoding budget across a whole scan;
+    ``True`` gives this line a fresh one.
+    """
     # ReDoS guard: skip lines that are unreasonably long.
     if len(line) > MAX_LINE_LEN:
         return []
+    detectors = list(detectors)
+    findings = _match_plain(line, detectors)
+    if not decode:
+        return findings
+    budget = decode if isinstance(decode, DecodeBudget) else DecodeBudget()
+    plain = list(findings)
+    inner_detectors = [d for d in detectors if d.name not in _NOT_IN_DECODED]
+    for token in iter_encoded(line, budget):
+        if any(f.start <= token.start and token.end <= f.end for f in plain):
+            continue  # a plain match already covers the whole token
+        for inner in _match_decoded(token.decoded, inner_detectors, 1, budget):
+            findings.append(
+                Finding(inner.detector, inner.value, token.start, token.end, raw=token.raw)
+            )
+    return findings
 
+
+# Too ambiguous inside decoded data: decoded payloads are full of timestamps
+# and IDs that look like phone numbers, and partial_secret is about text a
+# person reads, not encoded blobs.
+_NOT_IN_DECODED = frozenset({"phone", "partial_secret"})
+
+
+def _match_decoded(
+    text: str, detectors: list[Detector], depth: int, budget: DecodeBudget
+) -> list[Finding]:
+    """Matches anywhere in decoded *text*, including text it encodes in turn."""
+    if len(text) > MAX_LINE_LEN:
+        return []
+    found = _match_plain(text, detectors)
+    if depth < MAX_DEPTH:
+        for token in iter_encoded(text, budget):
+            found.extend(_match_decoded(token.decoded, detectors, depth + 1, budget))
+    return found
+
+
+def _match_plain(line: str, detectors: list[Detector]) -> list[Finding]:
     findings: list[Finding] = []
     for detector in detectors:
         for match in detector.pattern.finditer(line):
@@ -305,7 +360,10 @@ def _apply_findings(
     cursor = 0
     for start, end, mask in replacements:
         if start < cursor:
-            continue  # skip if overlapping with a prior replacement
+            # Overlaps the previous mask: extend it rather than leave the
+            # overlapping match's tail in the output.
+            cursor = max(cursor, end)
+            continue
         parts.append(text[cursor:start])
         parts.append(mask)
         cursor = end
@@ -374,15 +432,17 @@ def scan_file(path: Path, policy: Policy) -> ScanResult:
     blocked_detectors: set[str] = set()
     locations: list[Location] = []
     path_str = str(path)
+    budget = DecodeBudget() if policy.decode_encoded else False
 
     def collect(line: str, line_no: int | None, finder=None) -> None:
         hits: list[tuple[Finding, str]] = []
-        findings = _scan_line(line, detectors)
+        findings = _scan_line(line, detectors, decode=budget)
         _apply_findings(line, findings, policy, detector_counts, blocked_detectors, hits=hits)
         for finding, mode in hits:
             if line_no is None:
-                at_line, at_col = finder(finding.value)
-                end_col = at_col + len(json.dumps(finding.value)) - 2
+                needle = finding.raw or finding.value
+                at_line, at_col = finder(needle)
+                end_col = at_col + len(json.dumps(needle)) - 2
             else:
                 at_line, at_col, end_col = line_no, finding.start + 1, finding.end + 1
             locations.append(Location(path_str, at_line, at_col, end_col, finding.detector, mode))

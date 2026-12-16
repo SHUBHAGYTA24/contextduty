@@ -200,6 +200,21 @@ _PATTERNS: list[tuple[str, str, int]] = [
         r"['\"]([A-Za-z0-9!@#$%^&*()\-_=+]{8,})['\"]",
         0,
     ),
+    # partial_secret: a partly masked copy of a secret next to a key name: an
+    # api_key assignment whose value keeps a few real characters on each side
+    # of a run of *, ., bullets, an ellipsis or x (examples in
+    # tests/test_detectors.py). Weak signal: it needs the key name, a real
+    # prefix and tail around the mask, and a tail that isn't only placeholder
+    # x's. Its default mode is warn (see policy.DEFAULT_DETECTOR_MODES).
+    (
+        "partial_secret",
+        r"(?i)(?<![\w-])[\w-]{0,40}?"
+        r"(?:api[_-]?key|secret|token|passw(?:or)?d|access[_-]?key|credential)"
+        r"[\w-]{0,40}[\"']?\s{0,4}[:=]\s{0,4}[\"']?"
+        r"[A-Za-z0-9_+/-]{2,16}(?:\*{3,64}|\u2022{3,64}|\.{3,64}|\u2026|x{4,64})"
+        r"(?=[A-Za-z0-9_+/-]{0,9}[A-WYZa-wyz0-9_+/-])[A-Za-z0-9_+/-]{2,10}\b",
+        0,
+    ),
     (
         "private_key_block",
         r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",

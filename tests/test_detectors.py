@@ -85,6 +85,19 @@ _CASES: dict[str, tuple[list[str], list[str]]] = {
         ["api_key=short", "just a sentence with sixteen letters here"],
     ),
     "generic_secret": (['password="hunter2hunter2"'], ["password=unquotedvalue"]),
+    "partial_secret": (
+        [
+            "api_key = sk_live_4eC3****7dc",
+            'GITHUB_TOKEN="ghp_R8x...uQi"',
+            "secret: ab\u2022\u2022\u2022cd",
+        ],
+        [
+            "password: ********",
+            "token: abcdxxxxxxxxxxxx",
+            "card ending ****4242",
+            "sk_live_4eC3****7dc",
+        ],
+    ),
     "private_key_block": (["-----BEGIN RSA PRIVATE KEY-----"], ["-----BEGIN RSA PUBLIC KEY-----"]),
     "certificate_block": (["-----BEGIN CERTIFICATE-----"], ["-----BEGIN PUBLIC KEY-----"]),
     "pgp_private": (["-----BEGIN PGP PRIVATE KEY BLOCK-----"], ["-----BEGIN PGP PUBLIC KEY-----"]),
@@ -160,8 +173,8 @@ def test_every_detector_is_covered():
     assert not extra, f"test cases for missing detectors: {extra}"
 
 
-def test_detector_count_is_sixty():
-    assert len(DETECTORS) == 60
+def test_detector_count_is_sixty_one():
+    assert len(DETECTORS) == 61
 
 
 def test_detector_names_unique():

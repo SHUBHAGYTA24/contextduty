@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 from .config import BINARY_EXTENSIONS, DEFAULT_POLICY_FILE, SKIP_DIRECTORIES
+from .decode import DecodeBudget
 from .engine import _active_detectors, _scan_line
 from .policy import Policy, load_policy
 
@@ -69,9 +70,10 @@ def scan_workspace(
 
             try:
                 detector_hits: set[str] = set()
+                budget = DecodeBudget()
                 with fpath.open("r", encoding="utf-8", errors="replace") as f:
                     for line in f:
-                        for finding in _scan_line(line, detectors):
+                        for finding in _scan_line(line, detectors, decode=budget):
                             detector_hits.add(finding.detector)
                 if detector_hits:
                     sensitive.append((rel, detector_hits))

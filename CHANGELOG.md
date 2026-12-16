@@ -9,6 +9,25 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Decode-then-scan.** Base64, base64url, hex and URL-encoded tokens are decoded (up
+  to two levels) and scanned with the same detectors, in every path: `scan`, `redact`,
+  agent hooks, the proxy, `scrub`, the MCP server and `protect`. An encoded secret is
+  reported at the token's location under the matching detector, follows that
+  detector's mode and allow-patterns, and gets the same mask as the plain value. Only
+  readable decodings count. Cost is capped per token (16–512 characters, entropy
+  pre-filter), per line (64 attempts) and per scan (64 KiB budget,
+  `CONTEXTDUTY_DECODE_BUDGET`); decodings are cached. Policy key `decode_encoded`
+  (default `true`) turns it off.
+- **`partial_secret` detector** for partly masked copies next to a key name
+  (`api_key = sk_live_4eC3****7dc`). Defaults to `warn` regardless of the global mode.
+- Labelled test corpus (`tests/encoded_corpus.py`): 28 planted variants, all found;
+  23 lookalikes, no false positives across 4,600 randomized scans.
+
+### Fixed
+- When two masked matches overlap, redaction now masks their combined span instead of
+  leaving the tail of the shorter one in the output.
+
 ### Changed
 - **MCP tool definitions rewritten** so agents can pick and call the right tool:
   each description now says what is detected, what comes back, when to use which

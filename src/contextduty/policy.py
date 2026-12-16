@@ -24,6 +24,11 @@ __all__ = [
 
 VALID_MODES = {"redact", "warn", "block"}
 
+# Detectors whose mode is not the policy's global mode unless the policy names
+# them in detector_modes. partial_secret is a weak signal (a partly masked
+# copy next to a key name), so by default it is reported, never blocked.
+DEFAULT_DETECTOR_MODES: dict[str, str] = {"partial_secret": "warn"}
+
 
 @dataclass(frozen=True)
 class Policy:
@@ -37,6 +42,7 @@ class Policy:
             Example: ``{"api_key": "block", "phone": "warn"}``.
         allow_patterns: Per-detector allowlists; values matching any pattern are
             skipped entirely.  Example: ``{"email": ["noreply@.*"]}``.
+        decode_encoded: Also scan inside base64, hex and URL-encoded tokens.
     """
 
     mode: str
@@ -47,6 +53,7 @@ class Policy:
     # Optional team-layer reporting target: {"url": "...", "token": "..."}.
     # When set, endpoints emit *metadata-only* events to the collector.
     report_to: dict[str, str] = field(default_factory=dict)
+    decode_encoded: bool = True
 
 
 DEFAULT_POLICY: dict[str, Any] = {
@@ -123,6 +130,7 @@ DEFAULT_POLICY: dict[str, Any] = {
         "ethereum_private_key",
         "bitcoin_private_key_wif",
         "mnemonic_phrase",
+        "partial_secret",
     ],
     "custom_detectors": {},
     "detector_modes": {},
@@ -217,6 +225,9 @@ def _merge_policy_configs(base: dict[str, Any], override: dict[str, Any]) -> dic
         existing = merged_ap.get(key, [])
         merged_ap[key] = list(dict.fromkeys(existing + patterns))
     merged["allow_patterns"] = merged_ap
+
+    if "decode_encoded" in override:
+        merged["decode_encoded"] = override["decode_encoded"]
 
     # report_to: child fully overrides parent when provided
     if override.get("report_to"):
@@ -374,6 +385,10 @@ def load_policy(path: Path | None) -> Policy:
         raise PolicyValidationError("policy report_to must be an object with a 'url'")
     report_to = {str(k): str(v) for k, v in (report_to_raw or {}).items()}
 
+    decode_encoded = config.get("decode_encoded", True)
+    if not isinstance(decode_encoded, bool):
+        raise PolicyValidationError("policy decode_encoded must be true or false")
+
     return Policy(
         mode=mode,
         detectors=detectors,
@@ -381,6 +396,7 @@ def load_policy(path: Path | None) -> Policy:
         detector_modes=detector_modes,
         allow_patterns=allow_patterns,
         report_to=report_to,
+        decode_encoded=decode_encoded,
     )
 
 

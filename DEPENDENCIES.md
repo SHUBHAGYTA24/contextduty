@@ -18,8 +18,8 @@ from **PyPI** via `pip`:
 | Extra | Dependencies | Purpose |
 |---|---|---|
 | (core) | none | Regex detection, policy, CLI, hooks, MCP |
-| `nlp` | `spacy`, `en-core-web-sm` | spaCy-based NLP PII detection |
-| `presidio` | `presidio-analyzer`, `presidio-anonymizer`, `spacy`, `en-core-web-sm` | Preferred NLP backend |
+| `nlp` | `spacy` | spaCy-based NLP PII detection (then `python -m spacy download en_core_web_sm`) |
+| `presidio` | `presidio-analyzer`, `presidio-anonymizer`, `spacy` | Preferred NLP backend (then `python -m spacy download en_core_web_sm`) |
 | `proxy` | `mitmproxy` | HTTPS interception proxy |
 | `dev` | `pytest` | Tests |
 

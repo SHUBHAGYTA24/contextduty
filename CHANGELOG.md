@@ -9,6 +9,8 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-16
+
 ### Added
 - **Decode-then-scan.** Base64, base64url, hex and URL-encoded tokens are decoded (up
   to two levels) and scanned with the same detectors, in every path: `scan`, `redact`,
@@ -25,6 +27,10 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
   23 lookalikes, no false positives across 4,600 randomized scans.
 
 ### Fixed
+- `pip install 'contextduty[presidio]'` (and `[nlp]`, `[all]`) failed on PyPI: the
+  extras required `en-core-web-sm`, which is published on GitHub, not PyPI. The extras
+  now install spaCy only; download the model once with
+  `python -m spacy download en_core_web_sm`, as the NLP error message already says.
 - When two masked matches overlap, redaction now masks their combined span instead of
   leaving the tail of the shorter one in the output.
 
@@ -36,6 +42,13 @@ ContextDuty uses [Semantic Versioning](https://semver.org/).
   `outputPath`, and that a missing `policyPath` falls back to the default policy.
 - MCP tools now declare `outputSchema` (matching their `structuredContent`) and
   annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+- PyPI summary rewritten to say what the tool does.
+- 61 detectors (was 60).
+
+### Stats
+- 611 tests
+
+---
 
 ## [2.5.0] — 2026-12-16
 
